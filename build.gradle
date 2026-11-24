@@ -1,0 +1,33 @@
+import groovy.json.JsonSlurper
+
+plugins { id 'java' }
+
+version = '0.3.3'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// Build against the exact patched client and libraries present in this PCL installation.
+def instance = file(providers.gradleProperty('instanceDir').get())
+def libraries = new File(instance.parentFile.parentFile, 'libraries')
+def metadata = new JsonSlurper().parse(new File(instance, instance.name + '.json'), 'UTF-8')
+def neoDir = new File(libraries, 'net/neoforged/neoforge/21.1.248')
+def clientLibs = ['client', 'universal'].collect { new File(neoDir, "neoforge-21.1.248-${it}.jar") }
+clientLibs.add(new File(libraries, 'net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-srg.jar'))
+def installedLibs = metadata.libraries.collect { it.downloads?.artifact?.path }
+        .findAll().collect { new File(libraries, it) }.findAll { it.isFile() }
+sourceSets { probeTest }
+dependencies {
+    compileOnly files(clientLibs, installedLibs)
+    probeTestImplementation sourceSets.main.output
+    probeTestImplementation files(installedLibs.findAll {
+        it.name.startsWith('brigadier-') || it.name.endsWith('.jar') && (
+                it.name.startsWith('gson-') || it.name.startsWith('jna-'))
+    })
+}
+tasks.register('probeTest', JavaExec) {
+    dependsOn probeTestClasses
+    classpath = sourceSets.probeTest.runtimeClasspath
+    mainClass = 'mcassistant.probe.ProbeTest'
+}
+check.dependsOn probeTest
+jar.archiveFileName = "mc-assistant-probe-${version}-mc1.21.1-neoforge.jar"

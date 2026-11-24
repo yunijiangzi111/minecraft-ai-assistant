@@ -1,0 +1,20 @@
+ChatCmd 来源与许可说明（合包内置）
+=================================
+
+本 JAR 内置了 ChatCmd 的解析核心，用于提供 "#" 快捷指令。
+
+- 上游项目：ChatCmd（作者：芋泥酱子）
+- 快照：提交 f0e9a00，对应版本 0.8.2
+- 许可：MIT（全文见 META-INF/licenses/ChatCmd-LICENSE-MIT.txt）
+- 内置范围：上游 core 层的 8 个文件和 NeoForge 的 RegistryItemIdResolver。
+  仅迁移包名与相关导入至 mcassistant.chatcmd.internal，避免与独立 ChatCmd 的模块包名冲突。
+
+- 未内置上游的独立模组入口：ChatCmd 的 @Mod 类、独立 mods.toml、独立按键注册
+  均未复制。合包版以 mcassistant_probe 为唯一 mod id，由
+  mcassistant.chatcmd.ChatCmdBridge 复刻其行为（# 触发、Shift+3 打开聊天、
+  ## 逃生、高危二次确认、/locate 坐标回执）。
+
+- 冲突处理：若同时安装独立 ChatCmd JAR，合包会检测到并停用内置解析，
+  只保留一份 "#" 入口，并在启动时提示。
+
+原样保留本说明与 MIT 许可全文即可满足上游许可的署名要求。

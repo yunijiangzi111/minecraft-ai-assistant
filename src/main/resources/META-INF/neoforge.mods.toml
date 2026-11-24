@@ -1,0 +1,20 @@
+modLoader="javafml"
+loaderVersion="[4,5)"
+license="All Rights Reserved"
+[[mods]]
+modId="mcassistant_probe"
+version="0.3.3"
+displayName="MC AI 助手 · 本地数据与搜索版"
+description="本地查询主手物品与已同步配方、白名单本地预设、公开问答与单次联网搜索；内置与 ChatCmd 兼容的 # 快捷指令（检测到独立 ChatCmd JAR 时自动停用内置解析）。"
+[[dependencies.mcassistant_probe]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.248,21.2)"
+ordering="NONE"
+side="CLIENT"
+[[dependencies.mcassistant_probe]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="CLIENT"

@@ -1,0 +1,103 @@
+package mcassistant.probe;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import mcassistant.chatcmd.ChatCmdBridge;
+import mcassistant.ui.ChatToolbar;
+import mcassistant.ui.SettingsScreen;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RecipesUpdatedEvent;
+import net.neoforged.neoforge.common.NeoForge;
+
+import java.util.regex.Pattern;
+
+/** 客户端入口：设置快捷键、聊天命令、聊天框入口，并在断线/换世界时丢弃迟到结果。 */
+@Mod(value = AssistantProbe.MOD_ID, dist = Dist.CLIENT)
+public final class AssistantProbe {
+    public static final String MOD_ID = "mcassistant_probe";
+    private static final Pattern REPLY_PREFIX = Pattern.compile("\\[DS #[0-9]+ (?:回复(?:·续)?|本地(?:·续)?)\\] ");
+    private static final int REPLY_BLUE = 0x55AAFF;
+
+    private final AssistantRuntime runtime;
+    private final ChatToolbar toolbar;
+    private final KeyMapping settingsKey = new KeyMapping(
+            "key.mcassistant_probe.settings", InputConstants.KEY_F8, "key.categories.misc");
+    private boolean noticeShown;
+
+    public AssistantProbe(IEventBus modEventBus) {
+        ChatCmdBridge.register(modEventBus, ModList.get().isLoaded(ChatCmdBridge.STANDALONE_MOD_ID));
+        this.runtime = AssistantRuntime.createDefault();
+        this.toolbar = new ChatToolbar(runtime);
+        modEventBus.addListener(this::registerKeys);
+        NeoForge.EVENT_BUS.addListener(this::registerCommands);
+        NeoForge.EVENT_BUS.addListener(this::onTick);
+        NeoForge.EVENT_BUS.addListener(this::onLogin);
+        NeoForge.EVENT_BUS.addListener(this::onLogout);
+        NeoForge.EVENT_BUS.addListener(this::onClone);
+        NeoForge.EVENT_BUS.addListener(this::onRecipesUpdated);
+        NeoForge.EVENT_BUS.addListener(toolbar::install);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, AssistantProbe::colorReply);
+    }
+
+    private void registerKeys(RegisterKeyMappingsEvent event) {
+        event.register(settingsKey);
+    }
+
+    private void registerCommands(RegisterClientCommandsEvent event) {
+        new ProbeSession(runtime).register(event.getDispatcher());
+    }
+
+    private void onTick(ClientTickEvent.Post event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        while (settingsKey.consumeClick()) {
+            if (minecraft.screen == null) {
+                minecraft.setScreen(new SettingsScreen(runtime));
+            }
+        }
+        if (!noticeShown && !runtime.startupNotice().isEmpty() && minecraft.gui != null) {
+            noticeShown = true;
+            minecraft.gui.getChat().addMessage(Component.literal("[DS] " + runtime.startupNotice()));
+        }
+    }
+
+    private static void colorReply(ClientChatReceivedEvent.Player event) {
+        event.setMessage(replyDisplay(event.getPlayerChatMessage().signedContent(), event.getMessage()));
+    }
+
+    static Component replyDisplay(String signedContent, Component displayedMessage) {
+        if (REPLY_PREFIX.matcher(signedContent).lookingAt()) {
+            return displayedMessage.copy().withStyle(style -> style.withColor(REPLY_BLUE));
+        }
+        return displayedMessage;
+    }
+
+    private void onLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+        runtime.resetSession();
+    }
+
+    private void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        runtime.resetSession();
+    }
+
+    private void onClone(ClientPlayerNetworkEvent.Clone event) {
+        runtime.resetSession();
+    }
+
+    private void onRecipesUpdated(RecipesUpdatedEvent event) {
+        runtime.invalidateLocalData();
+    }
+}

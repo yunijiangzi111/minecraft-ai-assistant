@@ -1,0 +1,10 @@
+/.gradle/
+/build/
+/minecraft_ai_assistant/
+/.idea/
+/.vscode/
+*.iml
+*.log
+*.jar
+.env
+.env.*
