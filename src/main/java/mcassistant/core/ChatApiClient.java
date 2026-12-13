@@ -27,7 +27,7 @@ public final class ChatApiClient implements ChatClient {
     private static final String LOOKUP = "inspect_game_command";
     private static final String PROPOSE = "preview_game_command";
     private static final String CHAT_STYLE = """
-            你的回答会显示在 Minecraft 聊天栏。用玩家提问的语言，第一行直接给结论。
+            你的回答会显示在 Minecraft 聊天栏。第一行直接给结论。
             必要时另起最多三行，一行一个步骤或要点，总计尽量控制在 180 个汉字或同等长度。
             使用纯文本，可用普通数字编号。省去 Markdown 标题、加粗、反引号、重复说明和例行追问。
             若附有客户端游戏数据，优先依据相应物品、版本和已同步配方回答。只把查到的数据当作本包事实，
@@ -130,13 +130,22 @@ public final class ChatApiClient implements ChatClient {
         if (!LEVEL_TOOL.equals(tool)) {
             JsonObject instructions = new JsonObject();
             instructions.addProperty("role", "system");
-            String prompt = CHAT_STYLE.strip();
+            String prompt = Messages.tr(CHAT_STYLE.strip() + "\n除非玩家明确要求其他语言，请用中文回复。",
+                    "Reply in English unless the player requests another language. This is Minecraft chat. "
+                    + "Give the conclusion first, then at most three short plain-text lines. Avoid Markdown. "
+                    + "Use supplied game data for item, version and recipe facts. Distinguish general advice "
+                    + "from verified modpack details. Recipes may omit machine conditions, fluids or heat.");
             if (LOOKUP.equals(tool)) {
-                prompt += "\n玩家想让你在游戏里做事时，从下面的命令列表选一条最合适的，用工具查询语法。无需让玩家先说命令名。"
-                        + "玩家问知识或用法时直接回答。目标、对象或数量不清楚时简短询问。可用命令：\n" + guide;
+                prompt += Messages.tr("\n玩家想让你在游戏里做事时，从下面的命令列表选一条最合适的，用工具查询语法。无需让玩家先说命令名。"
+                        + "玩家问知识或用法时直接回答。目标、对象或数量不清楚时简短询问。可用命令：\n",
+                        "\nFor an action, use the tool to inspect one applicable command. Answer knowledge questions "
+                        + "directly. Ask for clarification if the target or amount is ambiguous. Available commands:\n") + guide;
             } else if (PROPOSE.equals(tool)) {
-                prompt += "\n用所选命令的真实语法和已知注册数据，拟出一条能完成玩家要求的具体命令，通过工具提交预览。"
-                        + "使用玩家身份，指代自己用 @s。不得扩大目标、臆造坐标、物品或前置结果。缺少必要信息就询问。语法：\n" + guide;
+                prompt += Messages.tr("\n用所选命令的真实语法和已知注册数据，拟出一条能完成玩家要求的具体命令，通过工具提交预览。"
+                        + "使用玩家身份，指代自己用 @s。不得扩大目标、臆造坐标、物品或前置结果。缺少必要信息就询问。语法：\n",
+                        "\nUse the tool to preview one command using this syntax and known registry data. Use @s for "
+                        + "the player. Never widen the target or invent coordinates, items or prior results. "
+                        + "Ask for missing details. Syntax:\n") + guide;
             }
             instructions.addProperty("content", prompt);
             messages.add(instructions);
@@ -172,7 +181,9 @@ public final class ChatApiClient implements ChatClient {
         String field = lookup ? "root" : "command";
         JsonObject function = new JsonObject();
         function.addProperty("name", name);
-        function.addProperty("description", lookup ? "读取所选根命令的语法" : "预览一条完整游戏命令，玩家点击确认才会提交");
+        function.addProperty("description", lookup
+                ? Messages.tr("读取所选根命令的语法", "Inspect the syntax of one command.")
+                : Messages.tr("预览一条完整游戏命令，玩家点击确认才会提交", "Preview one command for player confirmation."));
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
         JsonObject properties = new JsonObject();
@@ -192,8 +203,10 @@ public final class ChatApiClient implements ChatClient {
     private static JsonObject levelTool() {
         JsonObject function = new JsonObject();
         function.addProperty("name", LEVEL_TOOL);
-        function.addProperty("description", "预览当前玩家增加一种等级。experience 是原版经验等级，"
-                + "hostility 是 L2 基础难度。只能使用玩家明确写出的种类和整数数量。");
+        function.addProperty("description", Messages.tr("预览当前玩家增加一种等级。experience 是原版经验等级，"
+                + "hostility 是 L2 基础难度。只能使用玩家明确写出的种类和整数数量。",
+                "Preview adding levels to the player. Use experience for XP or hostility for L2 base difficulty. "
+                + "Only use an explicitly requested type and integer amount."));
         function.add("parameters", JsonParser.parseString("""
                 {
                   "type": "object",

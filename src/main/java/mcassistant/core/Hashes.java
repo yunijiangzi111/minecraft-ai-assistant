@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -14,7 +16,7 @@ public final class Hashes {
         try {
             digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 不可用", e);
+            throw new IllegalStateException(tr("SHA-256 不可用", "SHA-256 unavailable"), e);
         }
         StringBuilder hex = new StringBuilder(64);
         for (byte b : digest) {

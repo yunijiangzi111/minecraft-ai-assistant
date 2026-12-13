@@ -2,15 +2,15 @@
 
 [English setup guide](README.en.md)
 
-在聊天框输入 `/ai 手上是什么` 或 `/ai 工作台怎么合成`，无需联网即可查询本地物品和配方。按 **F8** 配置模型后，还可以提问、搜索和预览游戏指令。旧命令 `/ds` 与 `/ai` 共用当前模型，切换前可用 `/ai status` 查看。内置 ChatCmd 的 `#` 中文指令入口。
+在聊天框输入 `/ai 手上是什么` 或 `/ai 工作台怎么合成`，无需联网即可查询本地物品和配方。按 **F8** 配置模型后，还可以提问、搜索和预览游戏指令。旧命令 `/ds` 与 `/ai` 共用当前模型，切换前可用 `/ai status` 查看。内置 ChatCmd 的 `#` 中英文快捷指令。
 
-当前版本 **0.6.0**，支持 Minecraft **1.21.1**、NeoForge **21.1.248 至 21.2 之前**，使用 Java **21**。模组装在客户端即可。
+当前版本 **0.7.0**，支持 Minecraft **1.21.1**、NeoForge **21.1.248 至 21.2 之前**，使用 Java **21**。模组装在客户端即可。
 
 [查看更新日志](CHANGELOG.md)
 
 ## 安装
 
-1. 关闭游戏，把 `mc-assistant-probe-0.6.0-mc1.21.1-neoforge.jar` 放进当前游戏实例的 `mods` 文件夹。构建方式见下文。
+1. 关闭游戏，把 `mc-assistant-probe-0.7.0-mc1.21.1-neoforge.jar` 放进当前游戏实例的 `mods` 文件夹。构建方式见下文。
 2. 从旧版升级时，移出旧的助手 JAR，只留一个版本。独立版 ChatCmd 可以同装，助手会自动停用内置的 `#` 解析。
 3. 在世界中按 **F8**，点击顶部的「服务商」按钮，在两列列表中选择服务商和模型，输入自己的 API Key，点击「保存并使用」。也可以直接改模型 ID。切页只浏览配置，未保存的密钥会清空。
 4. 输入 `/ai status` 查看当前服务与模型。升级后保留原有 DeepSeek 配置，不再注册 `/gpt`，不依赖本机 CLI 或订阅登录。
@@ -32,13 +32,33 @@
 | Mistral AI | `mistral-small-latest`、`mistral-large-latest` | [Mistral API](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key) |
 | 自定义 | 由玩家填写 | 支持 Bearer 认证和非流式 Chat Completions 的完整 HTTPS 地址，例如 `https://example.org/v1/chat/completions` |
 
-以上 11 家服务商都需要独立的 API 凭据。GPT 使用 OpenAI API，不读取 ChatGPT 订阅或 Codex 登录。非中文游戏环境中设置页、聊天工具栏和主要命令帮助采用英文，部分游戏内提示和本地指令仍为中文。
+以上 11 家服务商都需要独立的 API 凭据。GPT 使用 OpenAI API，不读取 ChatGPT 订阅或 Codex 登录。游戏语言为中文时显示中文，其他语言显示英文。语言切换后新消息和物品索引随之更新。中英文指令始终都可输入。
 
 请按服务商控制台实际开放的模型和地域选择，百炼专属域名和其他地域请用自定义。玩家自行承担 API 费用。工具调用、一次格式纠正或不支持工具时改用普通问答都可能增加请求次数。模组不会自动切到其他服务商。
 
 普通问答可能发送本次问题、匹配的物品与配方、模组版本、可用命令名及所选命令语法。仅本机显示也会调用所选模型。切换配置会关闭公开问答并撤销待确认提案，已发出的请求仍可能计费。联网搜索另需在「搜索」页配置 DeepSeek Search Key，启用后搜索词发往 DeepSeek，结果交由当前模型总结。
 
 密钥按游戏实例和完整接口地址隔离。Windows 凭据管理器不可用时，密钥只在本次运行中有效。切回已绑定接口可留空沿用，删除前需在对应页确认。配置文件记录地址、模型 ID 和凭据引用。只使用可信接口，避免在地址、模型 ID 或聊天中填写密钥。分发整合包时只带模组 JAR，不要打包个人配置、日志或凭据。
+
+## 中英文指令
+
+在游戏语言设置里切换语言即可，无需重启。物品名、模组名和服务器回执由游戏、资源包或服务器提供。遇到同名物品或翻译缺失时，请使用完整注册 ID。公开问答通过普通聊天发送，其他玩家会看到发送方的文字。
+
+| 中文输入 | English input | 用途 |
+| --- | --- | --- |
+| `/ai 手上是什么` | `/ai What am I holding?` | 主手物品、数量和耐久 |
+| `/ai 手上物品怎么合成` | `/ai recipe held` | 主手物品配方 |
+| `/ai 工作台怎么合成` | `/ai How do I craft a crafting table?` | 按游戏内名称查询 |
+| `/ai 配方 create:cogwheel` | `/ai recipe create:cogwheel` | 按物品 ID 查询 |
+| `/ai 把时间改成白天` | `/ai set time to day` | 时间预设 |
+| `/ai 把天气改成晴天` | `/ai clear weather` | 天气预设 |
+| `/ai 给我1把钻石剑` | `/ai give me a diamond sword` | 获取物品 |
+| `/ai 只清除夜视` | `/ai clear night vision` | 清除指定的当前效果 |
+| `/ai 把我传送到要塞` | `/ai teleport me to the nearest stronghold` | 单人或房主传送 |
+| `/ai 执行 /time set noon` | `/ai run /time set noon` | 预览原版命令 |
+| `/ai 给我加1级经验等级` | `/ai add 1 XP level` | 模型提案，需要 API |
+
+关闭联网搜索后，以上配方和预设可离线使用。`/ai` 操作需要确认，`/ai cancel` 可以取消。内置 ChatCmd 的 `#` 快捷指令是独立入口，多数会直接提交。批量清除和重置全部等操作需二次确认，可用 `#确认` 或 `#取消`，英文为 `#confirm` 和 `#cancel`。
 
 ## 快速开始
 

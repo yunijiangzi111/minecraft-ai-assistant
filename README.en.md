@@ -1,6 +1,6 @@
-# Minecraft AI Assistant 0.6.0
+# Minecraft AI Assistant 0.7.0
 
-[中文](README.md) · [Download the JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/tag/v0.6.0)
+[中文](README.md) · [Download the JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/tag/v0.7.0)
 
 Install on the client with Minecraft 1.21.1, NeoForge 21.1.248 and Java 21. Close the game, remove older assistant JARs and put the new JAR in your instance’s `mods` folder.
 
@@ -23,4 +23,24 @@ Keep **Public** off for private game chat. Your provider still receives the ques
 
 **Web search** sends the next query to DeepSeek Search using a separate key. Your active model can summarize the results. Windows Credential Manager stores keys per instance and endpoint when available. Otherwise keys last only for the current session.
 
-English coverage includes setup, the toolbar and basic command help. Some local commands, diagnostics and game messages remain in Chinese.
+## Local commands and language
+
+The assistant uses Chinese for Chinese game locales and English for all other locales. Switch languages in Minecraft without restarting. Both command languages work in either mode. Item names come from game and mod language files. Use the full item ID when a name is ambiguous. Public messages keep the sender’s wording.
+
+Turn off Search for local queries. These examples need no model key.
+
+| Type in chat | Result |
+| --- | --- |
+| `/ai What am I holding?` | Main-hand item, count and durability |
+| `/ai recipe held` | Recipes for the item in your main hand |
+| `/ai recipe crafting table` or `/ai How do I craft a crafting table?` | Synced recipes and ingredients |
+| `/ai recipe create:cogwheel` | Look up a modded item by registry ID |
+| `/ai set time to day` or `/ai clear weather` | Preview a time or weather change |
+| `/ai give me a diamond sword` | Preview a give command |
+| `/ai clear night vision` or `/ai clear all effects` | Remove one active effect or all effects |
+| `/ai teleport me to the nearest stronghold` | Single-player or local host with permission |
+| `/ai run /time set noon` | Preview an explicit command, preserving its arguments |
+
+Click **Confirm** to submit an action or use `/ai cancel`. The server checks permissions. More general requests and level proposals such as `/ai add 1 XP level` require an API key.
+
+The bundled **ChatCmd** shortcuts are separate. Most submit immediately. Try `#time day`, `#weather clear`, `#gamemode creative`, `#give diamond_sword 1`, `#locate village`, `#effect speed 2 30`, or `#enchant sharpness5`. Bulk removal and full resets require a second step. Review the warning, then use `#confirm` or `#cancel`. Type `##` to send a literal leading hash. The standalone ChatCmd mod, if installed, takes over this shortcut.

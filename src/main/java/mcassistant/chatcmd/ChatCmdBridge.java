@@ -1,5 +1,7 @@
 package mcassistant.chatcmd;
 
+import static mcassistant.core.Messages.tr;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
@@ -104,7 +106,11 @@ public final class ChatCmdBridge {
 
     /** 仅构造 /ds 的执行预览，不触发 # 的执行或确认状态。 */
     public static List<String> proposedCommands(String request) {
-        String body = request.startsWith("#") ? request.substring(1) : request;
+        String body = CommandParser.normalize(request.startsWith("#") ? request.substring(1) : request);
+        // English questions containing ordinary words such as "time" must not trigger a shortcut.
+        if (body.matches("[a-z].*") && ALIASES.phrase(body).isEmpty() && !body.matches("(?:give|time|tp|teleport|gamemode|weather|difficulty|gamerule|reset|effect|buff|enchantitem|enchant|locate|xp|clear|summon|spawn)(?: .*)?")) {
+            return List.of();
+        }
         if (body.isBlank() || (ALIASES.findLongestVerbPrefix(body).isEmpty() && ALIASES.phrase(body).isEmpty())) {
             return List.of();
         }
@@ -119,7 +125,7 @@ public final class ChatCmdBridge {
     /** 检测到独立 ChatCmd 时给玩家的一句说明；未冲突时为空串。 */
     public static String conflictNotice() {
         return disabled
-                ? "检测到独立 ChatCmd JAR，合包内置的 # 已停用；请只保留本合包 JAR 或 ChatCmd 其中一份"
+                ? tr("检测到独立 ChatCmd JAR，合包内置的 # 已停用；请只保留本合包 JAR 或 ChatCmd 其中一份", "Standalone ChatCmd detected. Built-in # shortcuts are disabled to avoid conflicts.")
                 : "";
     }
 
@@ -199,7 +205,7 @@ public final class ChatCmdBridge {
                         sendingEscapeChat = false;
                     }
                     player.displayClientMessage(
-                            Component.literal("[ChatCmd] 已作为普通聊天发出：" + result.payload())
+                            Component.literal(tr("[ChatCmd] 已作为普通聊天发出：", "[ChatCmd] Sent as regular chat: ") + result.payload())
                                     .withStyle(ChatFormatting.GRAY),
                             false);
                 }
@@ -226,7 +232,7 @@ public final class ChatCmdBridge {
                             Component.literal("[ChatCmd] " + result.hint())
                                     .withStyle(ChatFormatting.GOLD),
                             false);
-                    displaySuggestions(player, "点这里确认或取消：", result.suggestions());
+                    displaySuggestions(player, tr("点这里确认或取消：", "Confirm or cancel: "), result.suggestions());
                 }
             }
             case CONFIRM_ACCEPT -> {
@@ -237,7 +243,7 @@ public final class ChatCmdBridge {
                 if (player != null) {
                     if (pending.isEmpty()) {
                         player.displayClientMessage(
-                                Component.literal("[ChatCmd] 当前没有待确认的指令")
+                                Component.literal(tr("[ChatCmd] 当前没有待确认的指令", "[ChatCmd] No pending command."))
                                         .withStyle(ChatFormatting.GRAY),
                                 false);
                     } else {
@@ -253,7 +259,7 @@ public final class ChatCmdBridge {
                 if (player != null) {
                     player.displayClientMessage(
                             Component.literal("[ChatCmd] "
-                                    + (hadPending ? "已取消待确认的指令" : "当前没有待确认的指令"))
+                                    + (hadPending ? tr("已取消待确认的指令", "Pending command cancelled.") : tr("当前没有待确认的指令", "No pending command.")))
                                     .withStyle(ChatFormatting.GRAY),
                             false);
                 }
@@ -266,7 +272,7 @@ public final class ChatCmdBridge {
                             Component.literal("[ChatCmd] " + result.hint())
                                     .withStyle(ChatFormatting.RED),
                             false);
-                    displaySuggestions(player, "你是不是想用：", result.suggestions());
+                    displaySuggestions(player, tr("你是不是想用：", "Suggestions: "), result.suggestions());
                 }
             }
         }
@@ -282,7 +288,7 @@ public final class ChatCmdBridge {
                 awaitingLocate = true;
             }
             player.displayClientMessage(
-                    Component.literal("[ChatCmd] 已执行：/" + command)
+                    Component.literal(tr("[ChatCmd] 已执行：/", "[ChatCmd] Submitted: /") + command)
                             .withStyle(ChatFormatting.GRAY),
                     false);
         }
@@ -325,9 +331,9 @@ public final class ChatCmdBridge {
                 .withUnderlined(true)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/tp @s " + target))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                        Component.literal("点击直接传送到 " + target)));
+                        Component.literal(tr("点击直接传送到 ", "Click to teleport to ") + target)));
         player.displayClientMessage(
-                Component.literal("[ChatCmd] 点击传送 → ").withStyle(ChatFormatting.GOLD)
+                Component.literal(tr("[ChatCmd] 点击传送 → ", "[ChatCmd] Teleport → ")).withStyle(ChatFormatting.GOLD)
                         .append(Component.literal("[" + target + "]").withStyle(style)),
                 false);
     }
@@ -348,7 +354,7 @@ public final class ChatCmdBridge {
                     .withColor(ChatFormatting.AQUA)
                     .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, suggestion))
                     .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                            Component.literal("点击填入聊天框，回车前还能改")));
+                            Component.literal(tr("点击填入聊天框，回车前还能改", "Click to edit before sending"))));
             line.append(Component.literal(suggestion).withStyle(style));
         }
         player.displayClientMessage(line, false);

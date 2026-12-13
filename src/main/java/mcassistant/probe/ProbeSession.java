@@ -1,5 +1,7 @@
 package mcassistant.probe;
 
+import static mcassistant.core.Messages.tr;
+
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import mcassistant.core.QueryEngine;
@@ -29,6 +31,11 @@ public final class ProbeSession {
                         local(runtime.modelStatus());
                         local("F8: choose a provider and enter your API key.");
                         local("/ai <question> or /ds <question> — replies are private by default.");
+                        local("/ai held or /ai recipe held — inspect your main hand.");
+                        local("/ai recipe crafting table — use an item name or ID.");
+                        local("/ai set time to day or /ai run /time set day — confirm before execution.");
+                        local("/ai clear night vision or /ai teleport me to the nearest stronghold");
+                        local("/ai add 1 XP level — requests a model proposal.");
                         local("/ai status — show active model and request counts.");
                         local("/ai cancel — dismiss an action and turn off web search.");
                         local("Search sends the next query to DeepSeek Search.");
@@ -36,6 +43,7 @@ public final class ProbeSession {
                     }
                     local(runtime.modelStatus() + "，/ds 与 /ai 使用同一配置");
                     local("/ai <问题>  回车直接提交，聊天框上的「公开问答」决定显示范围");
+                    local("/ai 执行 /time set day  预览原版命令，点击确认后提交");
                     local("/ai 配方 <物品名或 ID>  关闭「联网搜索」时查询已同步配方");
                     local("/ai 把我传送到要塞  房主点击确认后定位并传送");
                     local("/ai 让火不要再蔓延  描述目标，助手查询可用命令，点击确认后提交");
@@ -49,12 +57,12 @@ public final class ProbeSession {
                 })
                 .then(Commands.literal("status").executes(context -> {
                     local(runtime.modelStatus());
-                    local(runtime.engine().status(UiText.english()));
-                    local(runtime.searchFlow().status(UiText.english()));
+                    local(runtime.engine().status());
+                    local(runtime.searchFlow().status());
                     return 1;
                 }))
                 .then(Commands.literal("send").executes(context -> {
-                    local("[AI] 直接输入 /ai <问题> 后回车即可提交");
+                    local(tr("[AI] 直接输入 /ai <问题> 后回车即可提交", "[AI] Submit with /ai <question>."));
                     return 1;
                 }))
                 .then(Commands.literal("apply")
@@ -67,7 +75,7 @@ public final class ProbeSession {
                             return 1;
                         }))
                 .then(Commands.literal("confirm").executes(context -> {
-                    local("[AI 搜索] 打开聊天框上方的「联网搜索」，然后用 /ai 提交关键词");
+                    local(tr("[AI 搜索] 打开聊天框上方的「联网搜索」，然后用 /ai 提交关键词", "[AI Search] Enable Search above chat, then enter /ai <query>."));
                     return 1;
                 }))
                 .then(Commands.literal("cancel")

@@ -28,6 +28,7 @@ public final class RegistryItemIdResolver implements ItemIdResolver {
 
     /** 本地化名称表：已归一化的显示名 → 物品 ID。第一次用到时才建，之后一直复用。 */
     private volatile Map<String, String> localizedNames;
+    private net.minecraft.locale.Language indexedLanguage;
 
     @Override
     public Optional<String> resolve(String alias) {
@@ -64,9 +65,11 @@ public final class RegistryItemIdResolver implements ItemIdResolver {
      */
     private Map<String, String> localizedNames() {
         Map<String, String> table = localizedNames;
-        if (table == null) {
+        var language = net.minecraft.locale.Language.getInstance();
+        if (table == null || indexedLanguage != language) {
             table = buildLocalizedNames();
             localizedNames = table;
+            indexedLanguage = language;
         }
         return table;
     }
@@ -83,7 +86,9 @@ public final class RegistryItemIdResolver implements ItemIdResolver {
             }
             ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
             // 同名物品保留注册表里靠前的那个（原版先注册，因此优先命中原版）
-            table.putIfAbsent(CommandParser.normalize(name), id.toString());
+            String normalized = CommandParser.normalize(name);
+            table.putIfAbsent(normalized, id.toString());
+            table.putIfAbsent(normalized.replace(' ', '_'), id.toString());
         }
         return table;
     }

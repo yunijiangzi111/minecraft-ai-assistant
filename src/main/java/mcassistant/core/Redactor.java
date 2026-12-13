@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -63,7 +65,7 @@ public final class Redactor {
     }
 
     private static String scrubKnownKey(String text, String key) {
-        return key == null || key.isEmpty() ? text : text.replace(key, HIDDEN_KEY);
+        return key == null || key.isEmpty() ? text : text.replace(key, tr(HIDDEN_KEY, "[key hidden]"));
     }
 
     /** 遮盖可识别的敏感片段；短于阈值的已知密钥不替换，由调用方判断是否需要停止公开。 */
@@ -73,19 +75,19 @@ public final class Redactor {
         }
         String out = text;
         if (knownKey != null && knownKey.length() >= MIN_REPLACE_KEY_CHARS) {
-            out = out.replace(knownKey, HIDDEN_KEY);
+            out = out.replace(knownKey, tr(HIDDEN_KEY, "[key hidden]"));
         }
-        out = replaceAll(out, CREDENTIAL_URL, "[已隐藏链接凭据]");
-        out = replaceAll(out, BEARER, "Bearer " + HIDDEN);
-        out = replaceAll(out, GOOGLE_KEY, HIDDEN_KEY);
-        out = replaceAll(out, SK_LIKE_KEY, "sk-" + HIDDEN);
+        out = replaceAll(out, CREDENTIAL_URL, tr("[已隐藏链接凭据]", "[URL credentials hidden]"));
+        out = replaceAll(out, BEARER, "Bearer " + tr(HIDDEN, "[hidden]"));
+        out = replaceAll(out, GOOGLE_KEY, tr(HIDDEN_KEY, "[key hidden]"));
+        out = replaceAll(out, SK_LIKE_KEY, "sk-" + tr(HIDDEN, "[hidden]"));
         out = KEY_QUERY_PARAM.matcher(out)
-                .replaceAll(m -> Matcher.quoteReplacement(m.group(1) + m.group(2) + "=" + HIDDEN));
+                .replaceAll(m -> Matcher.quoteReplacement(m.group(1) + m.group(2) + "=" + tr(HIDDEN, "[hidden]")));
         String last = out;
         Matcher field = SENSITIVE_FIELD.matcher(last);
         StringBuilder builder = new StringBuilder();
         while (field.find()) {
-            field.appendReplacement(builder, Matcher.quoteReplacement(field.group(1) + "=" + HIDDEN));
+            field.appendReplacement(builder, Matcher.quoteReplacement(field.group(1) + "=" + tr(HIDDEN, "[hidden]")));
         }
         field.appendTail(builder);
         return builder.toString();

@@ -1,5 +1,7 @@
 package mcassistant.chatcmd.internal.core;
 
+import static mcassistant.core.Messages.tr;
+
 /**
  * 支持的指令模板类型。
  *
@@ -102,41 +104,41 @@ public enum CommandType {
     /** 中文名，用于拼提示语（如「不归 清除 管」）。 */
     public String displayName() {
         return switch (this) {
-            case GIVE -> "给我";
-            case TIME -> "时间";
-            case TP -> "传送";
-            case GAMEMODE -> "模式";
-            case WEATHER -> "天气";
-            case DIFFICULTY -> "难度";
-            case GAMERULE -> "规则";
-            case RESET -> "重置";
-            case EFFECT -> "效果";
-            case ENCHANT, ENCHANT_HELD -> "附魔";
-            case XP -> "经验";
-            case CLEAR -> "清除";
-            case LOCATE -> "查找";
-            case SUMMON -> "生成";
+            case GIVE -> tr("给我", "give");
+            case TIME -> tr("时间", "time");
+            case TP -> tr("传送", "tp");
+            case GAMEMODE -> tr("模式", "gamemode");
+            case WEATHER -> tr("天气", "weather");
+            case DIFFICULTY -> tr("难度", "difficulty");
+            case GAMERULE -> tr("规则", "gamerule");
+            case RESET -> tr("重置", "reset");
+            case EFFECT -> tr("效果", "effect");
+            case ENCHANT, ENCHANT_HELD -> tr("附魔", "enchant");
+            case XP -> tr("经验", "xp");
+            case CLEAR -> tr("清除", "clear");
+            case LOCATE -> tr("查找", "locate");
+            case SUMMON -> tr("生成", "summon");
         };
     }
 
     /** 给用户看的用法示例，解析失败时作为提示返回。 */
     public String usage() {
         return switch (this) {
-            case GIVE -> "#给我 <物品> [数量]";
-            case TIME -> "#时间 <白天|正午|夜晚|午夜>";
-            case TP -> "#传送 <x> <y> <z>";
-            case GAMEMODE -> "#模式 <创造|生存|冒险|旁观>";
-            case WEATHER -> "#天气 <晴|雨|雷>";
-            case DIFFICULTY -> "#难度 <和平|简单|普通|困难>";
-            case GAMERULE -> "#规则 <规则> <开|关>";
-            case RESET -> "#重置 [时间|天气|效果|规则|全部]";
-            case EFFECT -> "#效果 <效果名> [等级] [时长]（如 #效果 速度 2 30）";
-            case ENCHANT -> "#附魔 <物品> <附魔><等级>（多个用逗号隔开）";
-            case ENCHANT_HELD -> "#附魔手持 <附魔><等级>（多个用逗号隔开，如 #附魔手持 锋利5,耐久3）";
-            case XP -> "#经验 <数量>";
-            case CLEAR -> "#清除 <掉落物|经验球|怪物>";
-            case LOCATE -> "#找 <结构名>（如 #找 村庄、#最近的村庄）";
-            case SUMMON -> "#生成 <实体> [数量] [x y z]（如 #生成 僵尸、#生成 坚守者 3）";
+            case GIVE -> tr("#给我 <物品> [数量]", "#give <item> [count]");
+            case TIME -> tr("#时间 <白天|正午|夜晚|午夜>", "#time <day/noon/night/midnight>");
+            case TP -> tr("#传送 <x> <y> <z>", "#tp <x> <y> <z>");
+            case GAMEMODE -> tr("#模式 <创造|生存|冒险|旁观>", "#gamemode <creative/survival/adventure/spectator>");
+            case WEATHER -> tr("#天气 <晴|雨|雷>", "#weather <clear/rain/thunder>");
+            case DIFFICULTY -> tr("#难度 <和平|简单|普通|困难>", "#difficulty <peaceful/easy/normal/hard>");
+            case GAMERULE -> tr("#规则 <规则> <开|关>", "#gamerule <rule> <on/off>");
+            case RESET -> tr("#重置 [时间|天气|效果|规则|全部]", "#reset [time/weather/effects/rules/all]");
+            case EFFECT -> tr("#效果 <效果名> [等级] [时长]（如 #效果 速度 2 30）", "#effect <effect> [level] [seconds]");
+            case ENCHANT -> tr("#附魔 <物品> <附魔><等级>（多个用逗号隔开）", "#enchantitem <item> <enchantment><level>");
+            case ENCHANT_HELD -> tr("#附魔手持 <附魔><等级>（多个用逗号隔开，如 #附魔手持 锋利5,耐久3）", "#enchant <name><level>, e.g. #enchant sharpness5,unbreaking3");
+            case XP -> tr("#经验 <数量>", "#xp <points>");
+            case CLEAR -> tr("#清除 <掉落物|经验球|怪物>", "#clear <items/orbs/mobs>");
+            case LOCATE -> tr("#找 <结构名>（如 #找 村庄、#最近的村庄）", "#locate <structure>, e.g. #locate village");
+            case SUMMON -> tr("#生成 <实体> [数量] [x y z]（如 #生成 僵尸、#生成 坚守者 3）", "#summon <entity> [count] [x y z]");
         };
     }
 }

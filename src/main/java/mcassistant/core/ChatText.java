@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -78,7 +80,7 @@ public final class ChatText {
         if (text.isEmpty()) {
             return List.of();
         }
-        String prefix = "[AI #" + id + " 回复] ";
+        String prefix = "[AI #" + id + tr(" 回复] ", " Reply] ");
         if (!shared) {
             String[] lines = text.split("\n", MAX_LOCAL_LINES + 1);
             String body = String.join("\n", List.of(lines).subList(0, Math.min(lines.length, MAX_LOCAL_LINES)));

@@ -1,5 +1,7 @@
 package mcassistant.core.search;
 
+import static mcassistant.core.Messages.tr;
+
 import mcassistant.core.ChatText;
 import mcassistant.core.Redactor;
 
@@ -51,7 +53,7 @@ public record SearchHit(String title, String url, String snippet) {
         }
         String safeTitle = ChatText.flatten(Redactor.scrubForSharing(title, modelKey, searchKey));
         String safeSnippet = ChatText.flatten(Redactor.scrubForSharing(snippet, modelKey, searchKey));
-        return new SearchHit(clamp(safeTitle, MAX_TITLE_CHARS, "无标题"), safeUrl,
+        return new SearchHit(clamp(safeTitle, MAX_TITLE_CHARS, tr("无标题", "Untitled")), safeUrl,
                 clamp(safeSnippet, MAX_SNIPPET_CHARS, ""));
     }
 

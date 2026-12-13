@@ -1,5 +1,8 @@
 package mcassistant.chatcmd.internal.core;
 
+import static mcassistant.core.Messages.tr;
+import mcassistant.core.Messages;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -56,11 +59,11 @@ public final class CommandParser {
      * 而是把待执行指令交给适配层暂存，玩家再发一条这个表里的词才真发出去。
      */
     private static final Set<String> CONFIRM_WORDS =
-            Set.of("确认", "确定", "是", "好", "好的", "可以", "执行", "yes", "y", "ok");
+            Set.of("确认", "确定", "是", "好", "好的", "可以", "执行", "yes", "y", "ok", "confirm");
 
     /** 取消词：整行只有这些词才算「取消」，把待确认的指令丢掉。 */
     private static final Set<String> DECLINE_WORDS =
-            Set.of("取消", "算了", "不要", "否", "不", "no", "n");
+            Set.of("取消", "算了", "不要", "否", "不", "no", "n", "cancel");
 
     /**
      * 「手持」的说法：口语里 {@code #附魔 手持 锋利5} 和 {@code #附魔手持 锋利5} 是一回事。
@@ -69,7 +72,7 @@ public final class CommandParser {
      * 后面那个「手持」就被当成物品名，报「不认识物品手持」。
      * 命中的这个词不参与解析，只用来把整条改判成 {@link CommandType#ENCHANT_HELD}。
      */
-    private static final Set<String> HELD_WORDS = Set.of("手持", "手上");
+    private static final Set<String> HELD_WORDS = Set.of("手持", "手上", "held");
 
     /** 高危指令确认界面上的可点击候选（会拼上触发前缀）。 */
     private static final List<String> CONFIRM_SUGGESTIONS =
@@ -164,7 +167,7 @@ public final class CommandParser {
         String body = input.substring(TRIGGER.length()).trim();
         if (body.isEmpty()) {
             return ParseResult.error(ParseResult.Status.UNKNOWN_VERB,
-                    "在 # 后面写上指令，例如 " + CommandType.GIVE.usage());
+                    tr("在 # 后面写上指令，例如 ", "Enter a command after #, for example ") + CommandType.GIVE.usage());
         }
 
         // 2b. 高危指令的二次确认回话：整行就是「确认」或「取消」
@@ -222,7 +225,7 @@ public final class CommandParser {
         List<String> args = splitArgs(rest, match.type());
         if (args.size() < match.type().minArgs() || args.size() > match.type().maxArgs()) {
             return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                    "参数个数不对。用法：" + match.type().usage());
+                    tr("参数个数不对。用法：", "Wrong number of arguments. Usage: ") + match.type().usage());
         }
 
         // 6. 逐参解析 + 组装
@@ -255,11 +258,15 @@ public final class CommandParser {
      * 例如 {@code #模组 创造} → 候选 {@code #模式 创造}，点一下就填回聊天框，
      * 不用把参数重打一遍。
      */
+    private static boolean visibleAlias(String alias) {
+        return !Messages.english() || !Fuzzy.hasCjk(alias);
+    }
+
     private List<String> unknownVerbSuggestions(String body) {
         int space = body.indexOf(' ');
         String head = space < 0 ? body : body.substring(0, space);
         String tail = space < 0 ? "" : body.substring(space);
-        return aliasTable.nearestVerbs(head, 5).stream()
+        return aliasTable.nearestVerbs(head, 5).stream().filter(CommandParser::visibleAlias)
                 .map(verb -> TRIGGER + verb + tail)
                 .toList();
     }
@@ -280,19 +287,19 @@ public final class CommandParser {
 
     /** 把若干候选词拼成「整行输入」形式的候选列表，供适配层渲染成可点击的文字。 */
     private static List<String> suggestionsFor(String input, String target, List<String> candidates) {
-        return candidates.stream().map(candidate -> replaceLast(input, target, candidate)).toList();
+        return candidates.stream().filter(CommandParser::visibleAlias).map(candidate -> replaceLast(input, target, candidate)).toList();
     }
 
     /** 认不出动词时的提示：附一句最接近的候选，但不自动执行。 */
     private String unknownVerbHint(String body) {
-        String hint = "没认出「" + body + "」这条指令。可用的动词：" + aliasTable.verbHint();
-        Optional<String> suggest = aliasTable.nearestVerb(body);
-        return suggest.map(s -> hint + "。你是不是想用：#" + s + " ？").orElse(hint);
+        String hint = tr("没认出「", "Unknown command ‘") + body + tr("」这条指令。可用的动词：", "’. Available commands: ") + aliasTable.verbHint();
+        Optional<String> suggest = aliasTable.nearestVerb(body).filter(CommandParser::visibleAlias);
+        return suggest.map(s -> hint + tr("。你是不是想用：#", ". Did you mean #") + s + tr(" ？", "?")).orElse(hint);
     }
 
     /** 模糊匹配命中的统一回显文案。 */
     private static String fuzzyNote(String key) {
-        return "已按模糊匹配识别为「" + key + "」";
+        return tr("已按模糊匹配识别为「", "Closest match: ‘") + key + tr("」", "’");
     }
 
     /** 拼接两条说明，空串自动跳过。 */
@@ -300,7 +307,7 @@ public final class CommandParser {
         if (a.isEmpty()) {
             return b;
         }
-        return b.isEmpty() ? a : a + "；" + b;
+        return b.isEmpty() ? a : a + tr("；", "; ") + b;
     }
 
     /**
@@ -332,6 +339,13 @@ public final class CommandParser {
     private static List<String> splitArgs(String rest, CommandType type) {
         if (rest.isEmpty()) {
             return List.of();
+        }
+        if (type == CommandType.GIVE && rest.matches("[a-z][a-z_ ]+[a-z_](?: +[0-9]+)?")) {
+            int space = rest.lastIndexOf(' ');
+            if (space > 0 && rest.substring(space + 1).matches("[0-9]+")) {
+                return List.of(rest.substring(0, space).strip().replace(' ', '_'), rest.substring(space + 1));
+            }
+            return List.of(rest.replace(' ', '_'));
         }
         if (type.enumArgs()) {
             // 枚举类：去掉全部内部空格后整体作为一个参数，"时间 白 天" 也能命中
@@ -408,11 +422,11 @@ public final class CommandParser {
             shown.append('/').append(command);
         }
         return ParseResult.confirm(result.payload(),
-                (result.hint().isEmpty() ? "" : result.hint() + "；")
-                        + "高危指令，先确认再执行：将执行 " + shown
-                        + "。" + danger
-                        + "。确认无误请再发一条 #确认；发别的指令即作废",
-                CONFIRM_SUGGESTIONS);
+                (result.hint().isEmpty() ? "" : result.hint() + tr("；", "; "))
+                        + tr("高危指令，先确认再执行：将执行 ", "Confirm this action first: ") + shown
+                        + tr("。", ". ") + danger
+                        + tr("。确认无误请再发一条 #确认；发别的指令即作废", ". Type #confirm to proceed or #cancel to cancel. Another command invalidates this request."),
+                Messages.english() ? List.of("#confirm", "#cancel") : CONFIRM_SUGGESTIONS);
     }
 
     /**
@@ -424,23 +438,23 @@ public final class CommandParser {
     private String dangerNote(CommandType type, String payload) {
         if (type == CommandType.RESET) {
             return payload.equals(aliasTable.resetAll())
-                    ? "会把时间、天气、效果、规则一起还原成原版默认值"
+                    ? tr("会把时间、天气、效果、规则一起还原成原版默认值", "Resets time, weather, effects and game rules to their defaults")
                     : null;
         }
         if (type != CommandType.CLEAR) {
             return null;
         }
         if (payload.contains("type=!player")) {
-            return "会清掉除玩家、掉落物、经验球之外的所有实体 —— 原版没有「只杀敌对生物」的"
-                    + "选择器，动物、村民、已驯服的宠物也会一起被清掉";
+            return tr("会清掉除玩家、掉落物、经验球之外的所有实体 —— 原版没有「只杀敌对生物」的", "Removes all entities except players, dropped items and XP orbs. ")
+                    + tr("选择器，动物、村民、已驯服的宠物也会一起被清掉", "Animals, villagers and tamed pets will also be removed");
         }
         if (payload.contains("experience_orb")) {
-            return "会清掉地上全部经验球";
+            return tr("会清掉地上全部经验球", "Removes all XP orbs");
         }
         if (payload.contains("minecraft:item")) {
-            return "会清掉地上全部掉落物";
+            return tr("会清掉地上全部掉落物", "Removes all dropped items");
         }
-        return "会清空身上全部药水效果";
+        return tr("会清空身上全部药水效果", "Clears all your status effects");
     }
 
     /** 枚举类：查值别名表，精确失败后模糊兜底，再失败就把候选列出来让用户点。 */
@@ -481,11 +495,11 @@ public final class CommandParser {
         Optional<String> suggest = aliasTable.phrase(raw).isPresent()
                 ? Optional.of(raw)
                 : aliasTable.nearestPhrase(raw);
-        if (suggest.isPresent()) {
-            return "「" + raw + "」不归 " + type.displayName() + " 管。你是不是想用：#"
-                    + suggest.get() + " ？";
+        if (suggest.filter(CommandParser::visibleAlias).isPresent()) {
+            return tr("「", "‘") + raw + tr("」不归 ", "’ is invalid for ") + type.displayName() + tr(" 管。你是不是想用：#", ". Did you mean #")
+                    + suggest.get() + tr(" ？", "?");
         }
-        return "「" + raw + "」不是有效的取值。用法：" + type.usage();
+        return tr("「", "‘") + raw + tr("」不是有效的取值。用法：", "’ is invalid. Usage: ") + type.usage();
     }
 
     /**
@@ -521,6 +535,9 @@ public final class CommandParser {
 
         // 物品先走精确匹配（手工表 + 游戏注册表）
         Optional<String> itemId = resolveItemExact(itemRaw);
+        if (itemId.isEmpty() && countRaw != null && itemRaw.matches("[a-z_]+s")) {
+            itemId = resolveItemExact(itemRaw.substring(0, itemRaw.length() - 1));
+        }
         if (itemId.isEmpty() && countRaw == null) {
             // 名字和数量粘在一起（「齿轮1」）：精确匹配失败，才把尾部数字拆出来当数量。
             // 必须放在模糊匹配之前，否则「钻石剑3」会先被模糊匹配吃掉，
@@ -545,7 +562,7 @@ public final class CommandParser {
             // 本地就报错，并列出候选 —— 绝不把中文名硬拼成 minecraft: 前缀丢给服务端
             List<String> candidates = aliasTable.nearestItems(itemRaw, itemIdResolver.candidates(), 5);
             return ParseResult.error(ParseResult.Status.UNKNOWN_VALUE,
-                    "不认识物品「" + itemRaw + "」。用法：" + CommandType.GIVE.usage(),
+                    tr("不认识物品「", "Unknown item ‘") + itemRaw + tr("」。用法：", "’. Usage: ") + CommandType.GIVE.usage(),
                     suggestionsFor(input, itemRaw, candidates));
         }
 
@@ -553,16 +570,16 @@ public final class CommandParser {
         if (countRaw != null) {
             if (!COUNT.matcher(countRaw).matches()) {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "数量「" + countRaw + "」不是正整数。用法：" + CommandType.GIVE.usage());
+                        tr("数量「", "Count ‘") + countRaw + tr("」不是正整数。用法：", "’ must be a positive integer. Usage: ") + CommandType.GIVE.usage());
             }
             try {
                 count = Integer.parseInt(countRaw);
             } catch (NumberFormatException e) {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "数量「" + countRaw + "」超出范围。");
+                        tr("数量「", "Count ‘") + countRaw + tr("」超出范围。", "’ is out of range."));
             }
             if (count <= 0) {
-                return ParseResult.error(ParseResult.Status.BAD_ARGS, "数量必须是正整数。");
+                return ParseResult.error(ParseResult.Status.BAD_ARGS, tr("数量必须是正整数。", "Count must be a positive integer."));
             }
         }
         return ParseResult.ok(
@@ -628,7 +645,7 @@ public final class CommandParser {
                 candidates = aliasTable.gameruleSuggestions();
             }
             return ParseResult.error(ParseResult.Status.UNKNOWN_VALUE,
-                    "不认识规则「" + ruleRaw + "」。用法：" + CommandType.GAMERULE.usage(),
+                    tr("不认识规则「", "Unknown game rule ‘") + ruleRaw + tr("」。用法：", "’. Usage: ") + CommandType.GAMERULE.usage(),
                     suggestionsFor(input, ruleRaw, candidates));
         }
 
@@ -643,7 +660,7 @@ public final class CommandParser {
         }
         if (boolValue.isEmpty()) {
             return ParseResult.error(ParseResult.Status.UNKNOWN_VALUE,
-                    "「" + boolRaw + "」不是有效的开关。用法：" + CommandType.GAMERULE.usage(),
+                    tr("「", "‘") + boolRaw + tr("」不是有效的开关。用法：", "’ must be on or off. Usage: ") + CommandType.GAMERULE.usage(),
                     suggestionsFor(input, boolRaw, aliasTable.valueSuggestions(CommandType.GAMERULE)));
         }
         return ParseResult.ok(
@@ -676,7 +693,7 @@ public final class CommandParser {
                 candidates = aliasTable.entitySuggestions();
             }
             return ParseResult.error(ParseResult.Status.UNKNOWN_VALUE,
-                    "不认识实体「" + entityRaw + "」。用法：" + CommandType.SUMMON.usage(),
+                    tr("不认识实体「", "Unknown entity ‘") + entityRaw + tr("」。用法：", "’. Usage: ") + CommandType.SUMMON.usage(),
                     suggestionsFor(input, entityRaw, candidates));
         }
 
@@ -690,27 +707,27 @@ public final class CommandParser {
                 count = Integer.parseInt(rest.get(0));
             } catch (NumberFormatException e) {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "数量「" + rest.get(0) + "」超出范围。用法：" + CommandType.SUMMON.usage());
+                        tr("数量「", "Count ‘") + rest.get(0) + tr("」超出范围。用法：", "’ is out of range. Usage: ") + CommandType.SUMMON.usage());
             }
             if (count < 1) {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "数量必须是正整数。用法：" + CommandType.SUMMON.usage());
+                        tr("数量必须是正整数。用法：", "Use a positive count. Usage: ") + CommandType.SUMMON.usage());
             }
             if (count > MAX_SUMMON) {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "一次最多生成 " + MAX_SUMMON + " 个（原版 /summon 一次只能生成一个，"
-                                + "数量多了会刷屏）。用法：" + CommandType.SUMMON.usage());
+                        tr("一次最多生成 ", "Summon at most ") + MAX_SUMMON + tr(" 个（原版 /summon 一次只能生成一个，", " entities at once. ")
+                                + tr("数量多了会刷屏）。用法：", "Usage: ") + CommandType.SUMMON.usage());
             }
         } else if (!rest.isEmpty()) {
             return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                    "参数不对。用法：" + CommandType.SUMMON.usage());
+                    tr("参数不对。用法：", "Invalid arguments. Usage: ") + CommandType.SUMMON.usage());
         }
 
         String single = CommandType.SUMMON.commandPrefix() + " " + entity.get() + position;
         if (count == 1) {
             return ParseResult.ok(single, note);
         }
-        note = join(note, "原版 /summon 一次只能生成一个，已拆成 " + count + " 条依次执行");
+        note = join(note, tr("原版 /summon 一次只能生成一个，已拆成 ", "Summoning one entity at a time in ") + count + tr(" 条依次执行", " commands"));
         return ParseResult.ok(String.join(ParseResult.COMMAND_SEPARATOR,
                 Collections.nCopies(count, single)), note);
     }
@@ -738,7 +755,7 @@ public final class CommandParser {
         for (String arg : args) {
             if (!COORD.matcher(arg).matches()) {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "坐标「" + arg + "」格式不对。用法：" + CommandType.TP.usage());
+                        tr("坐标「", "Coordinate ‘") + arg + tr("」格式不对。用法：", "’ has an invalid format. Usage: ") + CommandType.TP.usage());
             }
         }
         return ParseResult.ok(CommandType.TP.commandPrefix() + " @s " + String.join(" ", args));
@@ -769,7 +786,7 @@ public final class CommandParser {
                 candidates = aliasTable.valueSuggestions(CommandType.EFFECT);
             }
             return ParseResult.error(ParseResult.Status.UNKNOWN_VALUE,
-                    "不认识效果「" + nameRaw + "」。用法：" + CommandType.EFFECT.usage(),
+                    tr("不认识效果「", "Unknown effect ‘") + nameRaw + tr("」。用法：", "’. Usage: ") + CommandType.EFFECT.usage(),
                     suggestionsFor(input, nameRaw, candidates));
         }
         // 等级在前、时长在后（跟口语习惯一致）：「#效果 速度 2 30」= 等级 2、持续 30 秒。
@@ -782,14 +799,14 @@ public final class CommandParser {
             if (withUnit.matches()) {
                 if (seconds != null) {
                     return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                            "时长写了两次。用法：" + CommandType.EFFECT.usage());
+                            tr("时长写了两次。用法：", "Duration specified twice. Usage: ") + CommandType.EFFECT.usage());
                 }
                 seconds = Integer.valueOf(withUnit.group(1));
                 continue;
             }
             if (!COUNT.matcher(arg).matches()) {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "「" + arg + "」不是正整数。用法：" + CommandType.EFFECT.usage());
+                        tr("「", "‘") + arg + tr("」不是正整数。用法：", "’ must be a positive integer. Usage: ") + CommandType.EFFECT.usage());
             }
             if (level == null) {
                 level = Integer.valueOf(arg);
@@ -797,7 +814,7 @@ public final class CommandParser {
                 seconds = Integer.valueOf(arg);
             } else {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "参数太多。用法：" + CommandType.EFFECT.usage());
+                        tr("参数太多。用法：", "Too many arguments. Usage: ") + CommandType.EFFECT.usage());
             }
         }
         return assembleEffectWith(effect.get(), level, seconds, note);
@@ -816,14 +833,14 @@ public final class CommandParser {
     private ParseResult assembleEffectWith(String effectId, Integer level, Integer seconds, String note) {
         if (level != null && level < 1) {
             return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                    "效果等级从 1 开始（1 = I 级）。用法：" + CommandType.EFFECT.usage());
+                    tr("效果等级从 1 开始（1 = I 级）。用法：", "Effect levels start at 1. Usage: ") + CommandType.EFFECT.usage());
         }
         if (seconds != null && seconds < 1) {
             return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                    "时长至少 1 秒。用法：" + CommandType.EFFECT.usage());
+                    tr("时长至少 1 秒。用法：", "Duration must be at least one second. Usage: ") + CommandType.EFFECT.usage());
         }
         if (level != null && level > 1) {
-            note = join(note, "等级" + level + " = 原版 amplifier " + (level - 1));
+            note = join(note, tr("等级", "Level ") + level + tr(" = 原版 amplifier ", " = amplifier ") + (level - 1));
         }
         return ParseResult.ok(CommandType.EFFECT.commandPrefix() + " " + effectId
                 + " " + (seconds == null ? 30 : seconds)
@@ -931,7 +948,7 @@ public final class CommandParser {
         if (itemId.isEmpty()) {
             List<String> candidates = aliasTable.nearestItems(itemRaw, itemIdResolver.candidates(), 5);
             return ParseResult.error(ParseResult.Status.UNKNOWN_VALUE,
-                    "不认识物品「" + itemRaw + "」。用法：" + CommandType.ENCHANT.usage(),
+                    tr("不认识物品「", "Unknown item ‘") + itemRaw + tr("」。用法：", "’. Usage: ") + CommandType.ENCHANT.usage(),
                     suggestionsFor(input, itemRaw, candidates));
         }
         // 第 2 个及之后的参数：每一项都是一个附魔（空格或逗号分隔都行）
@@ -944,7 +961,7 @@ public final class CommandParser {
                 hit = aliasTable.enchantFuzzy(piece);
                 if (hit.isEmpty()) {
                     return ParseResult.error(ParseResult.Status.UNKNOWN_VALUE,
-                            "不认识附魔「" + piece + "」。用法：" + CommandType.ENCHANT.usage(),
+                            tr("不认识附魔「", "Unknown enchantment ‘") + piece + tr("」。用法：", "’. Usage: ") + CommandType.ENCHANT.usage(),
                             suggestionsFor(input, piece, enchantCandidates(piece)));
                 }
                 note = join(note, fuzzyNote(hit.get().name()));
@@ -955,14 +972,14 @@ public final class CommandParser {
                 // 附魔名认出来了，只是尾巴写坏（如「击退r255」）。给出只带附魔名的候选，
                 // 点一下填回聊天框，玩家补上等级即可，不用整句重打。
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "附魔等级「" + levelRaw + "」不是正整数。用法：" + CommandType.ENCHANT.usage(),
+                        tr("附魔等级「", "Enchantment level ‘") + levelRaw + tr("」不是正整数。用法：", "’ must be a positive integer. Usage: ") + CommandType.ENCHANT.usage(),
                         suggestionsFor(input, piece, List.of(hit.get().name())));
             }
             enchants.add(new EnchantSyntax.Enchant(hit.get().id(), level.get()));
         }
         if (enchants.isEmpty()) {
             return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                    "没写附魔。用法：" + CommandType.ENCHANT.usage());
+                    tr("没写附魔。用法：", "Missing enchantment. Usage: ") + CommandType.ENCHANT.usage());
         }
         return ParseResult.ok(CommandType.ENCHANT.commandPrefix() + " "
                 + enchantSyntax.assemble(itemId.get(), enchants), note);
@@ -983,7 +1000,7 @@ public final class CommandParser {
                 hit = aliasTable.enchantFuzzy(piece);
                 if (hit.isEmpty()) {
                     return ParseResult.error(ParseResult.Status.UNKNOWN_VALUE,
-                            "不认识附魔「" + piece + "」。用法：" + CommandType.ENCHANT_HELD.usage(),
+                            tr("不认识附魔「", "Unknown enchantment ‘") + piece + tr("」。用法：", "’. Usage: ") + CommandType.ENCHANT_HELD.usage(),
                             suggestionsFor(input, piece, enchantCandidates(piece)));
                 }
                 note = join(note, fuzzyNote(hit.get().name()));
@@ -992,17 +1009,17 @@ public final class CommandParser {
             Optional<Integer> level = parseLevel(levelRaw);
             if (level.isEmpty()) {
                 return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                        "附魔等级「" + levelRaw + "」不是正整数。用法：" + CommandType.ENCHANT_HELD.usage(),
+                        tr("附魔等级「", "Enchantment level ‘") + levelRaw + tr("」不是正整数。用法：", "’ must be a positive integer. Usage: ") + CommandType.ENCHANT_HELD.usage(),
                         suggestionsFor(input, piece, List.of(hit.get().name())));
             }
             commands.add(CommandType.ENCHANT_HELD.commandPrefix() + " " + hit.get().id() + " " + level.get());
         }
         if (commands.isEmpty()) {
             return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                    "没写附魔。用法：" + CommandType.ENCHANT_HELD.usage());
+                    tr("没写附魔。用法：", "Missing enchantment. Usage: ") + CommandType.ENCHANT_HELD.usage());
         }
         if (commands.size() > 1) {
-            note = join(note, "原版 /enchant 一次只能附一个，已拆成 " + commands.size() + " 条依次执行");
+            note = join(note, tr("原版 /enchant 一次只能附一个，已拆成 ", "Applying enchantments in ") + commands.size() + tr(" 条依次执行", " commands"));
         }
         return ParseResult.ok(String.join(ParseResult.COMMAND_SEPARATOR, commands), note);
     }
@@ -1041,7 +1058,7 @@ public final class CommandParser {
         String amount = args.get(0);
         if (!COUNT.matcher(amount).matches()) {
             return ParseResult.error(ParseResult.Status.BAD_ARGS,
-                    "经验数量「" + amount + "」不是正整数。用法：" + CommandType.XP.usage());
+                    tr("经验数量「", "XP amount ‘") + amount + tr("」不是正整数。用法：", "’ must be a positive integer. Usage: ") + CommandType.XP.usage());
         }
         return ParseResult.ok(CommandType.XP.commandPrefix() + " " + amount);
     }

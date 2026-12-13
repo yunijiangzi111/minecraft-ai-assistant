@@ -61,7 +61,7 @@ public enum ModelProvider {
     public static String endpointError(String endpoint) {
         String error = AssistantSettings.endpointError(endpoint);
         if (error != null) return error;
-        if (SearchApiClient.ENDPOINT.equals(endpoint.strip())) return "搜索地址不能用作模型接口";
+        if (SearchApiClient.ENDPOINT.equals(endpoint.strip())) return Messages.tr("搜索地址不能用作模型接口", "Use a chat endpoint, not a search URL.");
         return null;
     }
 }

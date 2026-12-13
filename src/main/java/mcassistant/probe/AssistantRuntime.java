@@ -1,5 +1,7 @@
 package mcassistant.probe;
 
+import static mcassistant.core.Messages.tr;
+
 import mcassistant.ui.UiText;
 import mcassistant.chatcmd.ChatCmdBridge;
 import mcassistant.core.AssistantSettings;
@@ -62,13 +64,6 @@ public final class AssistantRuntime {
         this.diagnostics = new Diagnostics(baseDir.resolve("logs").resolve("diagnostics.log"));
         this.settings = settingsStore.load();
         this.startupNotice = settingsStore.loadError();
-        if (!credentials.hasPersistentStore()) {
-            startupNotice = join(startupNotice, "Windows 凭据管理器不可用，API Key 只会保存在本次运行的内存中");
-        }
-        String conflict = ChatCmdBridge.conflictNotice();
-        if (!conflict.isEmpty()) {
-            startupNotice = join(startupNotice, conflict);
-        }
     }
 
     public static AssistantRuntime createDefault() {
@@ -113,12 +108,18 @@ public final class AssistantRuntime {
     }
 
     public String startupNotice() {
-        return startupNotice;
+        String note = startupNotice.isEmpty() ? "" : tr("配置读取失败，请按 F8 检查设置。",
+                "Unable to load settings. Press F8 to review them.");
+        if (!credentials.hasPersistentStore()) {
+            note = join(note, tr("Windows 凭据管理器不可用，API Key 只会保存在本次运行的内存中",
+                    "Windows Credential Manager unavailable. Keys are kept in memory only for this session."));
+        }
+        return join(note, ChatCmdBridge.conflictNotice());
     }
 
     public String notice() {
         String keyNotice = credentials.notice();
-        return keyNotice.isEmpty() ? startupNotice : join(startupNotice, keyNotice);
+        return keyNotice.isEmpty() ? startupNotice() : join(startupNotice(), keyNotice);
     }
 
     /** 当前端点的凭据目标名；端点变更后旧绑定自然失效。 */
@@ -140,9 +141,9 @@ public final class AssistantRuntime {
     public String boundKeyHint() {
         String key = currentKey();
         if (key == null || key.isEmpty()) {
-            return "未绑定";
+            return tr("未绑定", "Not linked");
         }
-        return "已绑定（" + key.length() + " 字符，不回显内容）";
+        return tr("已绑定（", "Saved (") + key.length() + tr(" 字符，不回显内容）", " characters, hidden)");
     }
 
     public String currentKey() {
@@ -166,9 +167,9 @@ public final class AssistantRuntime {
     public String searchKeyHint() {
         String key = searchKey();
         if (key == null || key.isEmpty()) {
-            return "未绑定";
+            return tr("未绑定", "Not linked");
         }
-        return "已绑定（" + key.length() + " 字符，不回显内容）";
+        return tr("已绑定（", "Saved (") + key.length() + tr(" 字符，不回显内容）", " characters, hidden)");
     }
 
     public String searchKey() {
@@ -179,7 +180,7 @@ public final class AssistantRuntime {
     public SaveResult saveSearchKey(String enteredKey) {
         String key = enteredKey == null ? "" : enteredKey.strip();
         if (key.isEmpty()) {
-            return new SaveResult(false, "搜索 Key 不能为空");
+            return new SaveResult(false, tr("搜索 Key 不能为空", "Enter a search key."));
         }
         String keyError = AssistantSettings.keyError(key);
         if (keyError != null) {
@@ -189,21 +190,21 @@ public final class AssistantRuntime {
         searchFlow().invalidateModel();
         String notice = credentials.notice();
         if (!notice.isEmpty()) {
-            return new SaveResult(true, "搜索 Key 已保存，但" + notice);
+            return new SaveResult(true, tr("搜索 Key 已保存，但", "Search key saved. ") + notice);
         }
-        return new SaveResult(true, "搜索 Key 已保存到本实例（与模型 Key 分开存放）");
+        return new SaveResult(true, tr("搜索 Key 已保存到本实例（与模型 Key 分开存放）", "Search key saved separately for this instance."));
     }
 
     public SaveResult deleteSearchKey() {
         if (!hasSearchKey()) {
-            return new SaveResult(false, "本机没有已保存的搜索 Key");
+            return new SaveResult(false, tr("本机没有已保存的搜索 Key", "No search key saved."));
         }
         boolean deleted = credentials.delete(searchTarget());
         searchFlow().invalidateModel();
         if (!deleted) {
-            return new SaveResult(false, "系统凭据删除未确认，请重启后再次删除");
+            return new SaveResult(false, tr("系统凭据删除未确认，请重启后再次删除", "Could not confirm deletion. Restart and try again."));
         }
-        return new SaveResult(true, "已删除本机保存的搜索 Key");
+        return new SaveResult(true, tr("已删除本机保存的搜索 Key", "Search key deleted."));
     }
 
     /** 保存端点、模型 ID，并按需写入/更新 Key。返回给界面显示的结果文案。 */
@@ -227,7 +228,7 @@ public final class AssistantRuntime {
         String target = CredentialManager.targetFor(gameDir, candidate.endpoint());
         String keyForEndpoint = key.isEmpty() ? credentials.read(target) : key;
         if (keyForEndpoint == null) {
-            return new SaveResult(false, "这是新端点，请重新输入 API Key 以确认绑定");
+            return new SaveResult(false, tr("这是新端点，请重新输入 API Key 以确认绑定", "Enter the API key for this endpoint."));
         }
         endpointError = AssistantSettings.endpointError(candidate.endpoint(), keyForEndpoint);
         if (endpointError != null) {
@@ -237,7 +238,7 @@ public final class AssistantRuntime {
                 || Redactor.hasSensitive(candidate.endpoint(), keyForEndpoint, searchKey())
                 || Redactor.hasSensitive(candidate.model(), currentKey())
                 || Redactor.hasSensitive(candidate.endpoint(), currentKey())) {
-            return new SaveResult(false, "地址或模型 ID 包含疑似密钥，请检查输入框");
+            return new SaveResult(false, tr("地址或模型 ID 包含疑似密钥，请检查输入框", "Possible credentials in the URL or model ID."));
         }
         try {
             // 为旧版配置补存上一次的选择。这里只写公开的端点和模型 ID。
@@ -246,7 +247,7 @@ public final class AssistantRuntime {
             }
             settingsStore.save(candidate.withCredentialTarget(target));
         } catch (IOException e) {
-            return new SaveResult(false, "保存配置失败：" + e.getClass().getSimpleName());
+            return new SaveResult(false, tr("保存配置失败：", "Failed to save settings: ") + e.getClass().getSimpleName());
         }
         if (!key.isEmpty()) credentials.write(target, key);
         settings = candidate.withCredentialTarget(target);
@@ -254,9 +255,9 @@ public final class AssistantRuntime {
         localKnowledge.invalidate();
         String notice = credentials.notice();
         if (!notice.isEmpty()) {
-            return new SaveResult(true, "配置已保存，但" + notice);
+            return new SaveResult(true, tr("配置已保存，但", "Settings saved. ") + notice);
         }
-        return new SaveResult(true, "配置已保存并绑定到本实例与当前端点");
+        return new SaveResult(true, tr("配置已保存并绑定到本实例与当前端点", "Settings saved for this endpoint."));
     }
 
     private void invalidateModel() {
@@ -266,19 +267,19 @@ public final class AssistantRuntime {
 
     /** 只删除界面当前所选端点的凭据，不信任配置文件中提供的目标名。 */
     public SaveResult deleteKey(String endpoint) {
-        if (!hasKeyFor(endpoint)) return new SaveResult(false, "此接口尚未绑定 Key");
+        if (!hasKeyFor(endpoint)) return new SaveResult(false, tr("此接口尚未绑定 Key", "No key saved for this endpoint."));
         String target = CredentialManager.targetFor(gameDir, endpoint);
         if (target.equals(expectedTarget())) {
             try {
                 settingsStore.save(settings.withCredentialTarget(""));
             } catch (IOException e) {
-                return new SaveResult(false, "无法解除当前配置的绑定");
+                return new SaveResult(false, tr("无法解除当前配置的绑定", "Could not unlink the current key."));
             }
             settings = settings.withCredentialTarget("");
             invalidateModel();
         }
-        if (!credentials.delete(target)) return new SaveResult(false, "系统凭据删除未确认，请重启后检查");
-        return new SaveResult(true, "已删除所选接口的 Key");
+        if (!credentials.delete(target)) return new SaveResult(false, tr("系统凭据删除未确认，请重启后检查", "Could not confirm deletion. Check after restarting."));
+        return new SaveResult(true, tr("已删除所选接口的 Key", "Key deleted for this endpoint."));
     }
 
     public void invalidateLocalData() {
@@ -361,12 +362,12 @@ public final class AssistantRuntime {
         String request = CommandRequest.imperative(question);
         if (CommandRequest.toStronghold(request)) {
             if (Minecraft.getInstance().getSingleplayerServer() == null) {
-                return new QueryEngine.Action("传送到要塞内部目前支持单人和自己开房的世界。", null);
+                return new QueryEngine.Action(tr("传送到要塞内部目前支持单人和自己开房的世界。", "Stronghold travel requires single player or a world you host."), null);
             }
             if (!proposalAllowed("teleport @s ~ ~ ~") || !proposalAllowed("locate structure #minecraft:eye_of_ender_located")) {
-                return new QueryEngine.Action("传送到要塞需要当前世界的定位和传送权限。", null);
+                return new QueryEngine.Action(tr("传送到要塞需要当前世界的定位和传送权限。", "You need permission to locate structures and teleport."), null);
             }
-            return new QueryEngine.Action("传送到最近的要塞内部", StrongholdTravel::start);
+            return new QueryEngine.Action(tr("传送到最近的要塞内部", "Teleport inside the nearest stronghold"), StrongholdTravel::start);
         }
         var effect = EffectRequest.resolve(request, () -> Minecraft.getInstance().player.getActiveEffects().stream()
                 .map(instance -> new EffectRequest.Effect(instance.getEffect().getRegisteredName(),
@@ -375,23 +376,23 @@ public final class AssistantRuntime {
         if (effect != null) {
             if (!effect.notice().isEmpty()) return new QueryEngine.Action(effect.notice(), null);
             commands = List.of(effect.command());
-        } else if (question.startsWith("执行 /")) {
-            commands = List.of(question.substring("执行 /".length()).strip());
+        } else if (CommandRequest.explicit(question) != null) {
+            commands = List.of(CommandRequest.explicit(question));
         } else {
             commands = ChatCmdBridge.proposedCommands(request);
         }
         if (commands.isEmpty()) return null;
         String preview = "/" + String.join(" → /", commands);
         if (!commands.stream().allMatch(this::proposalAllowed)) {
-            return new QueryEngine.Action("当前连接无法使用 " + preview + "，请检查命令和权限。", null);
+            return new QueryEngine.Action(tr("当前连接无法使用 ", "Command unavailable: ") + preview + tr("，请检查命令和权限。", ". Check syntax and permissions."), null);
         }
         return new QueryEngine.Action(preview, () -> {
             if (!commands.stream().allMatch(this::proposalAllowed)) {
-                localLine("[AI] 当前连接的命令或权限已变更，请重新提出操作");
+                localLine(tr("[AI] 当前连接的命令或权限已变更，请重新提出操作", "[AI] Commands or permissions changed. Request the action again."));
                 return;
             }
             commands.forEach(this::runCommand);
-            localLine("[AI] 已提交 " + preview);
+            localLine(tr("[AI] 已提交 ", "[AI] Submitted ") + preview);
         });
     }
 
@@ -441,16 +442,6 @@ public final class AssistantRuntime {
     }
 
     private void localLine(String line) {
-        if (UiText.english()) {
-            line = switch (line) {
-                case "[AI] 尚未完成配置，请按 F8 打开设置" -> "[AI] Press F8 to set up a model.";
-                case "[AI] 本机没有可用的 API Key，请按 F8 打开设置重新保存" -> "[AI] Press F8 to enter your API key.";
-                case "[AI] 上一个请求仍在进行，请稍后再试" -> "[AI] A request is still in progress.";
-                case "[AI] 当前模型接口未接受指令工具，本次按普通问答处理。" ->
-                        "[AI] Tools unavailable. Retrying as a plain chat request.";
-                default -> line;
-            };
-        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.gui == null) {
             return;
@@ -463,7 +454,7 @@ public final class AssistantRuntime {
         if (minecraft == null || minecraft.gui == null) {
             return;
         }
-        boolean travel = command.equals("传送到最近的要塞内部");
+        boolean travel = command.equals(tr("传送到最近的要塞内部", "Teleport inside the nearest stronghold"));
         String detail = travel || command.startsWith("/") ? command : "/" + command;
         Component controls = Component.literal("[AI] " + detail + "  ")
                 .append(confirmationButton(travel ? UiText.tr("[确认传送]", "[Teleport]") : UiText.tr("[确认执行]", "[Confirm]"), ChatFormatting.GREEN,
@@ -491,7 +482,7 @@ public final class AssistantRuntime {
         if (second == null || second.isEmpty()) {
             return first;
         }
-        return first + "；" + second;
+        return first + tr("；", "; ") + second;
     }
 
     public record SaveResult(boolean ok, String message) {

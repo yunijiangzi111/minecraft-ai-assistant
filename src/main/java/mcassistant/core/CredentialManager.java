@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
@@ -15,7 +17,7 @@ public final class CredentialManager {
     private final CredentialStore persistent;
     private final MemoryCredentialStore memory = new MemoryCredentialStore();
     private final Map<String, String> cache = new ConcurrentHashMap<>();
-    private String notice = "";
+    private boolean temporary;
 
     public CredentialManager() {
         this(WindowsCredentialStore.tryCreate());
@@ -39,7 +41,8 @@ public final class CredentialManager {
 
     /** 最近一次保存失败的提示；成功或尚未保存时为空串。 */
     public String notice() {
-        return notice;
+        return !temporary ? "" : tr("Windows 凭据管理器不可用，API Key 仅在本次运行内有效",
+                "Credential storage unavailable. The key will last only for this session.");
     }
 
     public String read(String target) {
@@ -67,11 +70,11 @@ public final class CredentialManager {
         }
         cache.put(target, secret);
         if (persistent != null && persistent.write(target, secret)) {
-            promptNotice("");
+            temporary = false;
             return true;
         }
         memory.write(target, secret);
-        promptNotice("Windows 凭据管理器不可用，API Key 仅在本次运行内有效");
+        temporary = true;
         return false;
     }
 
@@ -86,12 +89,9 @@ public final class CredentialManager {
         }
         memory.delete(target);
         if (ok) {
-            promptNotice("");
+            temporary = false;
         }
         return ok;
     }
 
-    private void promptNotice(String text) {
-        notice = text == null ? "" : text;
-    }
 }

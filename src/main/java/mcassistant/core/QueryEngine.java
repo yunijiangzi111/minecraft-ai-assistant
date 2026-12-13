@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import mcassistant.core.local.LocalAnswer;
 import mcassistant.core.local.LocalAnswerProvider;
 import mcassistant.core.local.PresetCatalog;
@@ -117,24 +119,26 @@ public final class QueryEngine {
         String key = keySupplier.get();
         String searchKey = searchKeySupplier.get();
         if (Redactor.hasSensitive(question, key, searchKey)) {
-            localChat.accept("[AI] 问题包含疑似密钥或凭据，已拒绝提交");
+            localChat.accept(tr("[AI] 问题包含疑似密钥或凭据，已拒绝提交", "[AI] Not sent: possible credentials in question."));
             return;
         }
-        LocalAnswer local = localProvider.answer(question);
+        // An explicit command may itself contain words like "recipe". Preserve its arguments.
+        boolean explicit = CommandRequest.explicit(question) != null;
+        LocalAnswer local = explicit ? null : localProvider.answer(question);
         if (local != null) {
             answerLocal(question, local, key, searchKey);
             return;
         }
-        LevelProposal.Intent intent = LevelProposal.identify(question);
+        LevelProposal.Intent intent = explicit ? null : LevelProposal.identify(question);
         if (intent != null) {
             if (intent.notice() != null) {
-                localChat.accept("[AI 提案] " + intent.notice());
+                localChat.accept(tr("[AI 提案] ", "[AI Proposal] ") + intent.notice());
             } else {
                 askModel(question, key, searchKey, intent.expected());
             }
             return;
         }
-        PresetCatalog.PresetAction preset = PresetCatalog.match(question);
+        PresetCatalog.PresetAction preset = explicit ? null : PresetCatalog.match(question);
         if (preset != null) {
             previewPreset(preset);
             return;
@@ -143,7 +147,7 @@ public final class QueryEngine {
         if (action != null) {
             Object context = proposalContext.get();
             if (action.execute() == null || context == null) {
-                localChat.accept("[AI] " + (context == null ? "请先进入世界" : action.preview()));
+                localChat.accept("[AI] " + (context == null ? tr("请先进入世界", "Join a world first.") : action.preview()));
                 return;
             }
             pendingCommand = new PendingCommand(UUID.randomUUID().toString(), action.preview(), null,
@@ -156,20 +160,20 @@ public final class QueryEngine {
 
     private void answerLocal(String question, LocalAnswer answer, String key, String searchKey) {
         if (!answer.isAvailable()) {
-            localChat.accept("[AI 本地] " + Redactor.scrubForSharing(answer.unavailableReason(), key, searchKey));
+            localChat.accept(tr("[AI 本地] ", "[AI Local] ") + Redactor.scrubForSharing(answer.unavailableReason(), key, searchKey));
             return;
         }
-        String joined = Redactor.scrubForSharing(String.join("；", answer.lines()), key, searchKey);
+        String joined = Redactor.scrubForSharing(String.join(tr("；", "; "), answer.lines()), key, searchKey);
         List<String> chunks = ChatText.chunks(joined);
         if (chunks.isEmpty()) {
-            localChat.accept("[AI 本地] 本地答案为空");
+            localChat.accept(tr("[AI 本地] 本地答案为空", "[AI Local] No local answer."));
             return;
         }
         int id = nextId++;
         Consumer<String> output = publicAnswers ? publicChat : localChat;
-        output.accept("[AI #" + id + " 提问] " + question);
+        output.accept("[AI #" + id + tr(" 提问] ", " Question] ") + question);
         for (int i = 0; i < chunks.size(); i++) {
-            String prefix = i == 0 ? "[AI #" + id + " 本地] " : "[AI #" + id + " 本地·续] ";
+            String prefix = i == 0 ? "[AI #" + id + tr(" 本地] ", " Local] ") : "[AI #" + id + tr(" 本地·续] ", " Local+] ");
             output.accept(prefix + chunks.get(i));
         }
     }
@@ -177,13 +181,13 @@ public final class QueryEngine {
     private void previewPreset(PresetCatalog.PresetAction preset) {
         PendingCommand pending = new PendingCommand(UUID.randomUUID().toString(), preset.command(), null, proposalContext.get(), 0, false, null);
         pendingCommand = pending;
-        localChat.accept("[AI 预设] /" + preset.command());
+        localChat.accept(tr("[AI 预设] /", "[AI Preset] /") + preset.command());
         confirmationControls.accept(pending.token(), pending.command());
     }
 
     private void askModel(String question, String key, String searchKey, LevelProposal expected) {
         if (inFlight) {
-            localChat.accept("[AI] 上一个请求仍在进行，请稍后再试");
+            localChat.accept(tr("[AI] 上一个请求仍在进行，请稍后再试", "[AI] A request is still in progress."));
             return;
         }
         Object context = proposalContext.get();
@@ -193,11 +197,11 @@ public final class QueryEngine {
         }
         AssistantSettings settings = settingsSupplier.get();
         if (settings == null || !settings.isConfigured()) {
-            localChat.accept("[AI] 尚未完成配置，请按 F8 打开设置");
+            localChat.accept(tr("[AI] 尚未完成配置，请按 F8 打开设置", "[AI] Press F8 to configure a model."));
             return;
         }
         if (key == null || key.isBlank()) {
-            localChat.accept("[AI] 本机没有可用的 API Key，请按 F8 打开设置重新保存");
+            localChat.accept(tr("[AI] 本机没有可用的 API Key，请按 F8 打开设置重新保存", "[AI] Press F8 to enter your API key."));
             return;
         }
         String endpointError = AssistantSettings.endpointError(settings.endpoint(), key);
@@ -209,7 +213,7 @@ public final class QueryEngine {
             return;
         }
         if (Redactor.hasSensitive(settings.model(), key, searchKey)) {
-            localChat.accept("[AI] 模型配置包含疑似密钥或凭据，请按 F8 更正");
+            localChat.accept(tr("[AI] 模型配置包含疑似密钥或凭据，请按 F8 更正", "[AI] Possible credentials in settings. Check F8."));
             return;
         }
 
@@ -217,7 +221,7 @@ public final class QueryEngine {
         if (expected == null) {
             String facts = localProvider.modelContext(question);
             if (!facts.isBlank() && !Redactor.hasSensitive(facts, key, searchKey)) {
-                modelQuestion = question + "\n\n当前客户端提供的游戏数据（只覆盖本次匹配项）：\n" + facts;
+                modelQuestion = question + tr("\n\n当前客户端提供的游戏数据（只覆盖本次匹配项）：\n", "\n\nMatching client game data:\n") + facts;
             }
         }
         String submittedQuestion = modelQuestion;
@@ -237,7 +241,7 @@ public final class QueryEngine {
                 return;
             }
         }
-        output.accept("[AI #" + id + " 提问] " + question);
+        output.accept("[AI #" + id + tr(" 提问] ", " Question] ") + question);
         background.execute(() -> {
             if (generation != startedGeneration) return;
             long start = System.nanoTime();
@@ -273,9 +277,10 @@ public final class QueryEngine {
                         && generation == plan.generation() && proposalRevision == plan.revision()
                         && Objects.equals(plan.context(), proposalContext.get())) {
                     requests++;
-                    String hint = root == null ? "inspect_game_command，参数 root" : "preview_game_command，参数 command";
-                    planCommand(plan, guide + "\n上次响应格式无效。需要操作时只返回一个工具调用：" + hint
-                            + "，参数必须是单个字符串字段。", root, true);
+                    String hint = root == null ? tr("inspect_game_command，参数 root", "inspect_game_command (root)")
+                            : tr("preview_game_command，参数 command", "preview_game_command (command)");
+                    planCommand(plan, guide + tr("\n上次响应格式无效。需要操作时只返回一个工具调用：", "\nInvalid format. For an action return just one tool call: ") + hint
+                            + tr("，参数必须是单个字符串字段。", ". Use one string field."), root, true);
                     return;
                 }
                 acceptPlan(plan, root, result, elapsed);
@@ -290,7 +295,7 @@ public final class QueryEngine {
             return;
         }
         if (root == null && result != null && result.outcome() == ApiOutcome.TOOL_UNAVAILABLE) {
-            localChat.accept("[AI] 当前模型接口未接受指令工具，本次按普通问答处理。");
+            localChat.accept(tr("[AI] 当前模型接口未接受指令工具，本次按普通问答处理。", "[AI] Tools unavailable. Retrying as a plain chat request."));
             requests++;
             background.execute(() -> {
                 if (generation != plan.generation()) return;
@@ -302,7 +307,7 @@ public final class QueryEngine {
             return;
         }
         if (result == null || result.directive() == null) {
-            (publicReply ? publicChat : localChat).accept("[AI #" + plan.id() + " 提问] " + plan.originalQuestion());
+            (publicReply ? publicChat : localChat).accept("[AI #" + plan.id() + tr(" 提问] ", " Question] ") + plan.originalQuestion());
             finish(generation, plan.id(), plan.settings().endpoint(), plan.key(), plan.searchKey(),
                     result, elapsed, null, plan.context(), plan.revision());
             return;
@@ -324,7 +329,7 @@ public final class QueryEngine {
                 Action action = new Action("/" + command, () -> {
                     if (commandRoots.get().contains(root) && proposalAllowed.test(command)) {
                         commandRunner.accept(command);
-                        localChat.accept("[AI] 已提交 /" + command);
+                        localChat.accept(tr("[AI] 已提交 /", "[AI] Submitted /") + command);
                     } else {
                         proposalUnavailable();
                     }
@@ -336,7 +341,7 @@ public final class QueryEngine {
             }
         }
         inFlight = false;
-        localChat.accept("[AI] 生成的指令未通过当前游戏的命令校验。");
+        localChat.accept(tr("[AI] 生成的指令未通过当前游戏的命令校验。", "[AI] This command failed validation in the current game."));
     }
 
     private static boolean validCommandText(String text) {
@@ -349,14 +354,14 @@ public final class QueryEngine {
     public void clickConfirmation(String token, boolean confirm) {
         PendingCommand pending = pendingCommand;
         if (pending == null || !pending.token().equals(token)) {
-            localChat.accept("[AI] 这条操作已失效");
+            localChat.accept(tr("[AI] 这条操作已失效", "[AI] This action has expired."));
             return;
         }
         if (confirm) {
             apply();
         } else {
             cancel();
-            localChat.accept("[AI] 已取消操作");
+            localChat.accept(tr("[AI] 已取消操作", "[AI] Action cancelled."));
         }
     }
 
@@ -364,12 +369,12 @@ public final class QueryEngine {
     public void apply() {
         PendingCommand pending = pendingCommand;
         if (pending == null) {
-            localChat.accept("[AI] 没有待执行的本地预设或操作提案");
+            localChat.accept(tr("[AI] 没有待执行的本地预设或操作提案", "[AI] No pending action."));
             return;
         }
         cancelPreset();
         if (pending.context() != null && !Objects.equals(pending.context(), proposalContext.get())) {
-            localChat.accept("[AI] 世界或角色已变更，请重新提出操作");
+            localChat.accept(tr("[AI] 世界或角色已变更，请重新提出操作", "[AI] World or player changed. Request this action again."));
             return;
         }
         if (pending.action() != null) {
@@ -382,16 +387,16 @@ public final class QueryEngine {
             return;
         }
         commandRunner.accept(pending.command());
-        String submitted = "已提交 /" + pending.command() + "，执行结果由游戏返回";
+        String submitted = tr("已提交 /", "Submitted /") + pending.command() + tr("，执行结果由游戏返回", ". Check the game for the result.");
         if (pending.announced() && publicAnswers) {
-            publicChat.accept("[AI #" + pending.requestId() + " 状态] " + submitted);
+            publicChat.accept("[AI #" + pending.requestId() + tr(" 状态] ", " Status] ") + submitted);
         } else {
-            localChat.accept("[AI 本地] " + submitted);
+            localChat.accept(tr("[AI 本地] ", "[AI Local] ") + submitted);
         }
     }
 
     private void proposalUnavailable() {
-        localChat.accept("[AI 提案] 当前连接无法使用这条命令，请检查权限和服务端是否提供该指令");
+        localChat.accept(tr("[AI 提案] 当前连接无法使用这条命令，请检查权限和服务端是否提供该指令", "[AI Proposal] Command unavailable. Check permissions and server support."));
     }
 
     private ApiResult askSafely(AssistantSettings settings, String key, String question, boolean proposal) {
@@ -427,8 +432,8 @@ public final class QueryEngine {
             }
             diagnostics.record("#" + id, outcome, elapsedMs, endpoint);
             if (outcome != ApiOutcome.SUCCESS) {
-                localChat.accept("[AI 诊断] #" + id + " " + outcome.code() + " " + elapsedMs + "ms");
-                localChat.accept("[AI 提案] 模型返回的等级类型或数量与请求不一致");
+                localChat.accept(tr("[AI 诊断] #", "[AI Diagnostics] #") + id + " " + outcome.code() + " " + elapsedMs + "ms");
+                localChat.accept(tr("[AI 提案] 模型返回的等级类型或数量与请求不一致", "[AI Proposal] The model returned a different level type or amount."));
             }
             return;
         }
@@ -437,14 +442,14 @@ public final class QueryEngine {
             String readable = ChatText.plainReply(answer);
             if (Redactor.hasSensitive(answer, key, searchKey) || Redactor.hasSensitive(readable, key, searchKey)) {
                 diagnostics.record("#" + id, ApiOutcome.UNSAFE_CONTENT, elapsedMs, endpoint);
-                output.accept("[AI #" + id + " 状态] " + ApiOutcome.UNSAFE_CONTENT.publicText());
-                localChat.accept("[AI 诊断] #" + id + " UNSAFE_CONTENT " + elapsedMs + "ms");
+                output.accept("[AI #" + id + tr(" 状态] ", " Status] ") + ApiOutcome.UNSAFE_CONTENT.publicText());
+                localChat.accept(tr("[AI 诊断] #", "[AI Diagnostics] #") + id + " UNSAFE_CONTENT " + elapsedMs + "ms");
                 return;
             }
             if (readable.isEmpty()) {
                 diagnostics.record("#" + id, ApiOutcome.INVALID_RESPONSE, elapsedMs, endpoint);
-                output.accept("[AI #" + id + " 状态] " + ApiOutcome.INVALID_RESPONSE.publicText());
-                localChat.accept("[AI 诊断] #" + id + " INVALID_RESPONSE " + elapsedMs + "ms");
+                output.accept("[AI #" + id + tr(" 状态] ", " Status] ") + ApiOutcome.INVALID_RESPONSE.publicText());
+                localChat.accept(tr("[AI 诊断] #", "[AI Diagnostics] #") + id + " INVALID_RESPONSE " + elapsedMs + "ms");
                 return;
             }
             ChatText.replyLines(id, readable, publicReply).forEach(output);
@@ -452,8 +457,8 @@ public final class QueryEngine {
             return;
         }
         diagnostics.record("#" + id, outcome, elapsedMs, endpoint);
-        output.accept("[AI #" + id + " 状态] " + outcome.publicText());
-        localChat.accept("[AI 诊断] #" + id + " " + outcome.code() + " " + elapsedMs + "ms");
+        output.accept("[AI #" + id + tr(" 状态] ", " Status] ") + outcome.publicText());
+        localChat.accept(tr("[AI 诊断] #", "[AI Diagnostics] #") + id + " " + outcome.code() + " " + elapsedMs + "ms");
     }
 
     private void previewProposal(LevelProposal proposal, Object context, int id) {
@@ -464,25 +469,21 @@ public final class QueryEngine {
         PendingCommand pending = new PendingCommand(UUID.randomUUID().toString(), proposal.command(), proposal,
                 context, id, publicReply, null);
         pendingCommand = pending;
-        String detail = proposal.description() + "。实际命令 /" + proposal.command();
+        String detail = proposal.description() + tr("。实际命令 /", ". Command: /") + proposal.command();
         if (publicReply) {
-            publicChat.accept("[AI #" + id + " 提案] " + detail);
+            publicChat.accept("[AI #" + id + tr(" 提案] ", " Proposal] ") + detail);
         } else {
-            localChat.accept("[AI 提案] " + detail);
+            localChat.accept(tr("[AI 提案] ", "[AI Proposal] ") + detail);
         }
         confirmationControls.accept(pending.token(), pending.command());
         if (proposal.kind() == LevelProposal.Kind.HOSTILITY) {
-            localChat.accept("[AI 提案] L2 难度受服务端上限影响，可用 /hostility player @s difficulty base get 读回基础等级。");
+            localChat.accept(tr("[AI 提案] L2 难度受服务端上限影响，可用 /hostility player @s difficulty base get 读回基础等级。", "[AI Proposal] Server limits apply. Check with /hostility player @s difficulty base get."));
         }
     }
 
-    public String status(boolean english) {
-        return english ? "Model requests: " + requests + (inFlight ? " (in progress)" : "") : status();
-    }
-
     public String status() {
-        String state = inFlight ? "（请求进行中）" : "";
-        return "本次连接实际启动的请求次数：" + requests + state;
+        String state = inFlight ? tr("（请求进行中）", " (in progress)") : "";
+        return tr("本次连接实际启动的请求次数：", "Model requests: ") + requests + state;
     }
 
     public boolean publicAnswers() {
@@ -500,7 +501,7 @@ public final class QueryEngine {
         PendingCommand pending = pendingCommand;
         cancelPreset();
         if (pending != null && pending.announced() && publicAnswers) {
-            publicChat.accept("[AI #" + pending.requestId() + " 状态] 已取消提案");
+            publicChat.accept("[AI #" + pending.requestId() + tr(" 状态] 已取消提案", " Status] Proposal cancelled"));
         }
     }
 
@@ -529,16 +530,16 @@ public final class QueryEngine {
 
     public static String questionError(String question) {
         if (question == null || question.isEmpty()) {
-            return "问题不能为空";
+            return tr("问题不能为空", "Enter a question.");
         }
         if (question.length() > MAX_QUESTION_CHARS) {
-            return "问题最多 " + MAX_QUESTION_CHARS + " 个字符";
+            return tr("问题最多 ", "Question length limit: ") + MAX_QUESTION_CHARS + tr(" 个字符", " characters");
         }
         if (question.indexOf('§') >= 0) {
-            return "问题不能包含格式控制符 §";
+            return tr("问题不能包含格式控制符 §", "Remove the § formatting code.");
         }
         if (question.chars().anyMatch(Character::isISOControl)) {
-            return "问题不能包含控制字符或换行";
+            return tr("问题不能包含控制字符或换行", "Remove line breaks and control characters.");
         }
         return null;
     }

@@ -139,30 +139,12 @@ public final class SettingsScreen extends Screen {
             key.setValue("");
             if (!search) select(ModelProvider.of(runtime.settings().endpoint()));
         }
-        status = result.ok() && !search && runtime.notice().isEmpty()
-                ? "已保存并启用。/ai 和 /ds 都使用当前模型。" : result.message();
-        if (english()) {
-            if (result.ok()) {
-                status = search ? "Search key saved." : "Saved. /ai and /ds use the selected model.";
-                if (!runtime.notice().isEmpty()) status += " " + notice();
-            } else if (!search && ModelProvider.endpointError(address) != null) {
-                status = "Check the HTTPS endpoint. Never include credentials in the URL.";
-            } else if (!search && AssistantSettings.modelError(model) != null) {
-                status = "Enter a valid model ID without spaces or credentials.";
-            } else if (key.getValue().isBlank()) {
-                status = "Enter the API key for this endpoint.";
-            } else {
-                status = "Could not save. Check the key, endpoint and model ID.";
-            }
+        if (result.ok() && !search && runtime.notice().isEmpty()) {
+            status = tr("已保存并启用。/ai 和 /ds 都使用当前模型。", "Saved. /ai and /ds use the selected model.");
+        } else {
+            status = result.message();
         }
         updateBinding();
-    }
-
-    private String notice() {
-        String note = runtime.notice();
-        if (note.isEmpty() || !english()) return note;
-        return note.contains("凭据") ? "Keys are kept in memory only for this session."
-                : "Check your local settings and installed mods.";
     }
 
     private void deleteKey() {
@@ -209,7 +191,7 @@ public final class SettingsScreen extends Screen {
             label(g, tr("模型 ID", "Model ID"), 79, 0xDDDDDD);
         }
         label(g, search ? tr("搜索 API Key", "Search API key") : provider.displayName(english()) + " API Key", 117, 0xDDDDDD);
-        String info = !status.isEmpty() ? status : !notice().isEmpty() ? notice()
+        String info = !status.isEmpty() ? status : !runtime.notice().isEmpty() ? runtime.notice()
                 : provider == ModelProvider.CUSTOM ? tr("仅填写可信地址。问题和密钥会发送到该地址。", "Only use a trusted URL. It receives your questions and key.")
                 : tr("切页不会切换模型。保存后生效，服务商可能收取费用。", "Save to activate. Your provider may charge for API calls.");
         int row = 185;

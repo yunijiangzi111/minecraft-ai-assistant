@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import java.text.Normalizer;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -41,6 +43,17 @@ public record LevelProposal(Kind kind, int amount) {
     }
 
     public static Intent identify(String question) {
+        String en = question.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").replaceFirst("[!.]$", "");
+        var level = Pattern.compile("(?:please )?(?:give|add)(?: me)? ([+-]?[0-9]+) (xp|experience|l2 (?:base )?difficulty|l2 hostility) levels?(?: to me)?").matcher(en);
+        if (level.matches()) {
+            try {
+                Kind kind = level.group(2).startsWith("l2") ? Kind.HOSTILITY : Kind.EXPERIENCE;
+                return new Intent(new LevelProposal(kind, Integer.parseInt(level.group(1))), null);
+            } catch (IllegalArgumentException error) {
+                return clarification();
+            }
+        }
+        if (en.matches("(?:please )?(?:give|add)(?: me)? .*levels?(?: to me)?") && !en.endsWith("?")) return clarification();
         String text = Normalizer.normalize(question, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)
                 .replaceAll("\\s+", "").replaceAll("[。!]+$", "");
         if (text.endsWith("?") || text.contains("怎么") || text.contains("如何")) {
@@ -75,16 +88,16 @@ public record LevelProposal(Kind kind, int amount) {
             Kind kind = name.contains("经验") ? Kind.EXPERIENCE : Kind.HOSTILITY;
             return new Intent(new LevelProposal(kind, value), null);
         } catch (IllegalArgumentException e) {
-            return new Intent(null, "每次请输入 1 到 " + MAX_AMOUNT + " 之间的整数等级");
+            return new Intent(null, tr("每次请输入 1 到 ", "Enter an integer between 1 and ") + MAX_AMOUNT + tr(" 之间的整数等级", " levels."));
         }
     }
 
     private static Intent clarification() {
-        return new Intent(null, "请明确要给自己增加哪一种等级和数量，例如「给我加 1 级经验等级」或「给我加 1 级 L2 基础难度」");
+        return new Intent(null, tr("请明确要给自己增加哪一种等级和数量，例如「给我加 1 级经验等级」或「给我加 1 级 L2 基础难度」", "Specify the level type and amount, e.g. add 1 XP level or add 1 L2 difficulty level."));
     }
 
     public String description() {
-        return "给当前玩家增加 " + amount + " 级" + kind.label;
+        return tr("给当前玩家增加 ", "Add ") + amount + tr(" 级", " ") + tr(kind.label, kind == Kind.EXPERIENCE ? "XP level(s)" : "L2 difficulty level(s)");
     }
 
     public String command() {

@@ -1,5 +1,12 @@
 # 更新日志
 
+## [0.7.0](https://github.com/yunijiangzi111/minecraft-ai-assistant/compare/v0.6.0...v0.7.0) · 2026-12-13
+
+- 本地查询、操作预览、确认和取消、搜索、诊断及内置 ChatCmd 提示跟随游戏语言。中文环境使用中文，其余环境使用英文。
+- 增加英文主手、配方、时间天气、物品、状态效果、要塞和等级请求，支持 `/ai run /…` 和 `/ai execute /…`。保留中文指令及 `/ds`。
+- 扩展 ChatCmd 的英文结构名、效果、重置、确认与取消指令。批量清除和重置目标按精确名称匹配。游戏语言变化时刷新物品名称索引。
+- [中文示例](README.md) · [English examples](README.en.md)
+
 ## [0.6.0](https://github.com/yunijiangzi111/minecraft-ai-assistant/compare/v0.5.0...v0.6.0) · 2026-12-13
 
 - 新增小米 MiMo、MiniMax、豆包、智谱 GLM、OpenAI GPT、Google Gemini、Anthropic Claude 和 Mistral AI。MiniMax 中国站和国际站分别绑定，豆包可填写方舟接入点 ID。

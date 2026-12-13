@@ -26,6 +26,7 @@ public final class ProbeTest {
         LocalGroupTests.run(checks);
         SearchGroupTests.run(checks);
         BridgeGroupTests.run(checks);
+        LanguageTests.run(checks);
 
         long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
         System.out.println("probeTest: " + checks.total() + " 项断言，" + checks.failures()

@@ -34,8 +34,27 @@ public enum LocalQuestion {
             "^(?:(?:请问|请帮我查一下|帮我查一下|我想知道)\\s*[，,]?\\s*)?"
                     + "(?:(?:这个|当前|本)(?:整合包|包)(?:里面|里|中)?的?\\s*)?");
 
+    private static final Pattern EN_HELD = Pattern.compile(
+            "(?i)(?:held(?: item)?|hand|main hand|held item info|what am i holding|what item am i holding|what(?: is|'s) in my (?:main )?hand|what is this(?: item)?)");
+    private static final Pattern EN_RECIPE = Pattern.compile(
+            "(?i)(?:(?:show(?: me)? |what(?: is|'s) )?(?:the )?(?:crafting )?recipes?(?: for| of)?"
+                    + "|how (?:do i|can i|to) (?:craft|make)|craft)(?:[ :]+(?:a |an |the )?(.+))?");
+    private static final Pattern EN_SUFFIX = Pattern.compile("(?i)(.+?) (?:crafting )?recipes?");
+
     public static Request parse(String raw) {
         String question = raw == null ? "" : raw.strip();
+        String en = question.replaceAll("\\s+", " ").replaceFirst("[?!.]+$", "").strip()
+                .replaceFirst("(?i)^please ", "");
+        if (EN_HELD.matcher(en).matches()) return new Request(HELD_ITEM, "");
+        var english = EN_RECIPE.matcher(en);
+        if (!english.matches()) english = EN_SUFFIX.matcher(en);
+        if (english.matches()) {
+            String target = english.group(1) == null ? "" : english.group(1).strip();
+            if (target.matches("(?i)held(?: item)?|(?:my )?(?:main )?hand|my held item|this(?: item)?|it|what i(?: am|'m) holding|(?:the )?item i(?: am|'m) holding|(?:the )?item in my (?:main )?hand")) {
+                return new Request(HELD_RECIPE, "");
+            }
+            return new Request(NAMED_RECIPE, target);
+        }
         var command = RECIPE_COMMAND.matcher(question);
         if (command.matches()) {
             return new Request(NAMED_RECIPE, command.group(1) == null ? "" : command.group(1).strip());

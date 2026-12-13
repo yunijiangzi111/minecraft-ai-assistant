@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -44,7 +46,7 @@ public final class SettingsStore {
             String raw = Files.readString(file, StandardCharsets.UTF_8);
             JsonElement root = JsonParser.parseString(raw);
             if (!root.isJsonObject()) {
-                loadError = "配置文件不是 JSON 对象，已按未配置处理";
+                loadError = tr("配置文件不是 JSON 对象，已按未配置处理", "Invalid settings. Please configure the assistant.");
                 return AssistantSettings.EMPTY;
             }
             JsonObject object = root.getAsJsonObject();
@@ -52,15 +54,15 @@ public final class SettingsStore {
                     stringField(object, "model"), stringField(object, "credentialTarget"));
             String endpointError = validateEndpoint(settings);
             if (endpointError != null) {
-                loadError = "已有端点无法使用，请在设置中更正：" + endpointError;
+                loadError = tr("已有端点无法使用，请在设置中更正：", "Update the saved endpoint: ") + endpointError;
                 return AssistantSettings.EMPTY;
             }
             return settings;
         } catch (IOException e) {
-            loadError = "读取配置失败，已按未配置处理";
+            loadError = tr("读取配置失败，已按未配置处理", "Cannot read settings. Please configure the assistant.");
             return AssistantSettings.EMPTY;
         } catch (RuntimeException e) {
-            loadError = "配置文件格式无法解析，已按未配置处理";
+            loadError = tr("配置文件格式无法解析，已按未配置处理", "Invalid settings format. Please configure the assistant.");
             return AssistantSettings.EMPTY;
         }
     }

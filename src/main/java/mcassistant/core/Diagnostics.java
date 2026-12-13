@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -47,7 +49,7 @@ public final class Diagnostics {
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND, StandardOpenOption.WRITE);
             lastError = "";
         } catch (IOException e) {
-            lastError = "诊断日志写入失败";
+            lastError = tr("诊断日志写入失败", "Could not write diagnostics.");
         }
     }
 }

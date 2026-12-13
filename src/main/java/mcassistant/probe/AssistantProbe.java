@@ -2,6 +2,7 @@ package mcassistant.probe;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import mcassistant.chatcmd.ChatCmdBridge;
+import mcassistant.core.Messages;
 import mcassistant.ui.ChatToolbar;
 import mcassistant.ui.SettingsScreen;
 import net.minecraft.client.KeyMapping;
@@ -27,9 +28,9 @@ import java.util.regex.Pattern;
 @Mod(value = AssistantProbe.MOD_ID, dist = Dist.CLIENT)
 public final class AssistantProbe {
     public static final String MOD_ID = "mcassistant_probe";
-    private static final Pattern REPLY_PREFIX = Pattern.compile("\\[(?:DS|AI) #[0-9]+(?: (?:回复|本地)(?:·续)?)?\\] ");
+    private static final Pattern REPLY_PREFIX = Pattern.compile("\\[(?:DS|AI) #[0-9]+(?: (?:回复|本地|Reply|Local)(?:·续|\\+)?)?\\] ");
     private static final int REPLY_BLUE = 0x86C5FF;
-    private static final Pattern QUESTION_PREFIX = Pattern.compile("\\[(?:DS|AI) #[0-9]+ (?:提问|搜索)\\] ");
+    private static final Pattern QUESTION_PREFIX = Pattern.compile("\\[(?:DS|AI) #[0-9]+ (?:提问|搜索|Question|Search)\\] ");
     private static final int QUESTION_GOLD = 0xFFDD88;
 
     private final AssistantRuntime runtime;
@@ -67,6 +68,7 @@ public final class AssistantProbe {
         if (minecraft == null) {
             return;
         }
+        Messages.setLanguage(minecraft.getLanguageManager().getSelected());
         while (settingsKey.consumeClick()) {
             if (minecraft.screen == null) {
                 minecraft.setScreen(new SettingsScreen(runtime));

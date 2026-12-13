@@ -7,7 +7,8 @@ ChatCmd 来源与许可说明（合包内置）
 - 快照：提交 f0e9a00，对应版本 0.8.2
 - 许可：MIT（全文见 META-INF/licenses/ChatCmd-LICENSE-MIT.txt）
 - 内置范围：上游 core 层的 8 个文件和 NeoForge 的 RegistryItemIdResolver。
-  仅迁移包名与相关导入至 mcassistant.chatcmd.internal，避免与独立 ChatCmd 的模块包名冲突。
+  迁移包名与相关导入至 mcassistant.chatcmd.internal，避免与独立 ChatCmd 的模块包名冲突。
+  助手 0.7.0 在此快照上扩展英文别名和双语提示，调整确认匹配及物品名称索引。
 
 - 未内置上游的独立模组入口：ChatCmd 的 @Mod 类、独立 mods.toml、独立按键注册
   均未复制。合包版以 mcassistant_probe 为唯一 mod id，由

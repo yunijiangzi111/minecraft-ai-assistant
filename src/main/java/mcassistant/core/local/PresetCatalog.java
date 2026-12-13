@@ -18,6 +18,10 @@ public final class PresetCatalog {
      * @param label   预览里给玩家看的中文说明
      */
     public record PresetAction(String id, String command, String label) {
+        @Override
+        public String label() {
+            return mcassistant.core.Messages.tr(label, command);
+        }
     }
 
     /** 预设只接受简短祈使句；长句可能是多步请求，留给问答分支。 */
@@ -43,6 +47,19 @@ public final class PresetCatalog {
     }
 
     public static PresetAction match(String question) {
+        if (question != null) {
+            String text = question.strip().toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ")
+                    .replaceFirst("^please ", "").replaceFirst("[!.]$", "");
+            for (PresetAction action : ACTIONS) {
+                String type = action.id().split("-")[0];
+                String value = action.id().split("-")[1];
+                if (text.matches("(?:set (?:the )?" + type + " (?:to )?|make it )" + value)
+                        || text.equals(action.command()) || text.equals(type + " " + value)
+                        || (action.id().equals("weather-clear") && text.matches("clear (?:the )?weather|stop (?:the )?rain"))) {
+                    return action;
+                }
+            }
+        }
         String q = LocalQuestion.normalize(question);
         if (q.isEmpty() || q.length() > MAX_PRESET_CHARS) {
             return null;

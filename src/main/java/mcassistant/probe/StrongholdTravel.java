@@ -1,5 +1,7 @@
 package mcassistant.probe;
 
+import static mcassistant.core.Messages.tr;
+
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -23,21 +25,21 @@ final class StrongholdTravel {
         if (server == null || clientPlayer == null || clientLevel == null) return;
         var uuid = clientPlayer.getUUID();
         var dimension = clientLevel.dimension();
-        clientPlayer.displayClientMessage(Component.literal("[AI] 正在定位最近的要塞…"), false);
+        clientPlayer.displayClientMessage(Component.literal(tr("[AI] 正在定位最近的要塞…", "[AI] Locating the nearest stronghold…")), false);
         server.execute(() -> {
             var player = server.getPlayerList().getPlayer(uuid);
             if (player == null || player.serverLevel().dimension() != dimension) return;
             BlockPos landing = null;
-            String failure = "当前维度未找到可站立的要塞房间。";
+            String failure = tr("当前维度未找到可站立的要塞房间。", "No safe stronghold room found in this dimension.");
             try {
                 if (player.hasPermissions(2)) {
                     landing = findLanding(player.serverLevel(), player.blockPosition());
                 } else {
-                    failure = "当前玩家缺少定位或传送权限。";
+                    failure = tr("当前玩家缺少定位或传送权限。", "Missing locate or teleport permission.");
                 }
             } catch (RuntimeException e) {
                 LogUtils.getLogger().warn("Stronghold lookup failed", e);
-                failure = "读取当前世界的要塞数据失败。";
+                failure = tr("读取当前世界的要塞数据失败。", "Could not read stronghold data.");
             }
             BlockPos target = landing;
             String message = failure;

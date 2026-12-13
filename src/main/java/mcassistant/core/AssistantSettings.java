@@ -1,5 +1,7 @@
 package mcassistant.core;
 
+import static mcassistant.core.Messages.tr;
+
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.regex.Pattern;
@@ -48,40 +50,40 @@ public record AssistantSettings(String endpoint, String model, String credential
     static String endpointError(String raw, String apiKey, boolean allowInsecureLoopback) {
         String text = raw == null ? "" : raw.strip();
         if (text.isEmpty()) {
-            return "请填写完整的 HTTPS 端点";
+            return tr("请填写完整的 HTTPS 端点", "Enter a full HTTPS endpoint.");
         }
         if (text.length() > MAX_ENDPOINT_CHARS) {
-            return "端点过长（上限 " + MAX_ENDPOINT_CHARS + " 字符）";
+            return tr("端点过长（上限 ", "Endpoint too long (limit: ") + MAX_ENDPOINT_CHARS + tr(" 字符）", " characters)");
         }
         if (text.chars().anyMatch(Character::isISOControl) || text.chars().anyMatch(Character::isWhitespace)) {
-            return "端点不能包含空格或控制字符";
+            return tr("端点不能包含空格或控制字符", "Remove spaces and control characters from the URL.");
         }
         URI uri;
         try {
             uri = new URI(text);
         } catch (URISyntaxException e) {
-            return "端点不是合法的 URL";
+            return tr("端点不是合法的 URL", "Invalid URL.");
         }
         String host = uri.getHost();
         if (host == null || host.isBlank()) {
-            return "端点缺少主机名";
+            return tr("端点缺少主机名", "Missing host name.");
         }
         boolean loopback = "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host) || "[::1]".equals(host);
         if (!"https".equalsIgnoreCase(uri.getScheme())
                 && !(allowInsecureLoopback && loopback && "http".equalsIgnoreCase(uri.getScheme()))) {
-            return "端点必须以 https:// 开头";
+            return tr("端点必须以 https:// 开头", "The URL must start with https://");
         }
         if (uri.getUserInfo() != null) {
-            return "端点不能包含账号信息（user:pass@）";
+            return tr("端点不能包含账号信息（user:pass@）", "Do not include login details in the URL.");
         }
         if (uri.getFragment() != null) {
-            return "端点不能包含 # 片段";
+            return tr("端点不能包含 # 片段", "Remove the URL fragment.");
         }
         String query = uri.getQuery();
         if ((query != null && CREDENTIAL_PARAMETER.matcher(query).find())
                 || Redactor.hasSensitive(text, apiKey)
                 || Redactor.hasSensitive(uri.getSchemeSpecificPart(), apiKey)) {
-            return "端点 URL 不能包含密钥或认证参数，请在 API Key 输入框填写";
+            return tr("端点 URL 不能包含密钥或认证参数，请在 API Key 输入框填写", "Enter credentials in the key field only.");
         }
         return null;
     }
@@ -90,16 +92,16 @@ public record AssistantSettings(String endpoint, String model, String credential
     public static String modelError(String raw) {
         String text = raw == null ? "" : raw.strip();
         if (text.isEmpty()) {
-            return "请填写模型 ID";
+            return tr("请填写模型 ID", "Enter a model ID.");
         }
         if (text.length() > MAX_MODEL_CHARS) {
-            return "模型 ID 过长（上限 " + MAX_MODEL_CHARS + " 字符）";
+            return tr("模型 ID 过长（上限 ", "Model ID too long (limit: ") + MAX_MODEL_CHARS + tr(" 字符）", " characters)");
         }
         if (text.chars().anyMatch(Character::isISOControl)) {
-            return "模型 ID 不能包含控制字符";
+            return tr("模型 ID 不能包含控制字符", "Remove control characters from the model ID.");
         }
         if (text.chars().anyMatch(Character::isWhitespace) || Redactor.hasSensitive(text, null)) {
-            return "请填写模型 ID，不能包含空格或密钥";
+            return tr("请填写模型 ID，不能包含空格或密钥", "Enter a model ID without spaces or secrets.");
         }
         return null;
     }
@@ -108,13 +110,13 @@ public record AssistantSettings(String endpoint, String model, String credential
     public static String keyError(String raw) {
         String text = raw == null ? "" : raw.strip();
         if (text.isEmpty()) {
-            return "请输入 API Key";
+            return tr("请输入 API Key", "Enter an API key.");
         }
         if (text.length() > 512) {
-            return "API Key 过长";
+            return tr("API Key 过长", "API key too long.");
         }
         if (text.chars().anyMatch(Character::isISOControl)) {
-            return "API Key 不能包含控制字符";
+            return tr("API Key 不能包含控制字符", "Remove control characters from the key.");
         }
         return null;
     }

@@ -1,5 +1,6 @@
 package mcassistant.chatcmd.internal.core;
 
+import mcassistant.core.Messages;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -108,6 +109,8 @@ public final class AliasTable {
         VerbMatch best = null;
         for (Map.Entry<String, CommandType> entry : verbAliases.entrySet()) {
             String alias = entry.getKey();
+            if ((entry.getValue() == CommandType.CLEAR || entry.getValue() == CommandType.RESET)
+                    && !Fuzzy.hasCjk(alias) && !input.equals(alias) && !input.startsWith(alias + " ")) continue;
             if (input.startsWith(alias) && (best == null || alias.length() > best.alias().length())) {
                 best = new VerbMatch(alias, entry.getValue(), alias.length());
             }
@@ -201,6 +204,7 @@ public final class AliasTable {
 
     /** 枚举值模糊匹配，仅在精确失败后调用。 */
     public Optional<Match> fuzzyValue(CommandType type, String key) {
+        if (type == CommandType.CLEAR || type == CommandType.RESET) return Optional.empty();
         return fuzzyPick(key, valueAliases.getOrDefault(type, Map.of()));
     }
 
@@ -445,7 +449,7 @@ public final class AliasTable {
     private static boolean preferAlias(String candidate, String current) {
         boolean candidateCjk = Fuzzy.hasCjk(candidate);
         if (candidateCjk != Fuzzy.hasCjk(current)) {
-            return candidateCjk;
+            return candidateCjk != Messages.english();
         }
         return candidate.length() < current.length();
     }
@@ -463,7 +467,7 @@ public final class AliasTable {
                 best.put(entry.getValue(), entry.getKey());
             }
         }
-        return String.join("、", best.values());
+        return String.join(Messages.tr("、", ", "), best.values());
     }
 
     // ---------- 手写高频表 ----------
@@ -472,6 +476,10 @@ public final class AliasTable {
      * v0.8 增补规则同义词与实体表）。 */
     public static AliasTable defaultTable() {
         Map<String, CommandType> verbs = new LinkedHashMap<>();
+        verbs.put("effect", CommandType.EFFECT);
+        verbs.put("reset", CommandType.RESET);
+        verbs.put("clear", CommandType.CLEAR);
+        verbs.put("enchantitem", CommandType.ENCHANT);
         verbs.put("给我", CommandType.GIVE);
         verbs.put("给", CommandType.GIVE);
         verbs.put("give", CommandType.GIVE);
@@ -590,6 +598,8 @@ public final class AliasTable {
                 "off", "false"));
         // 重置：取值本身就是完整指令（可多条），无参数时走 resetAll()
         values.put(CommandType.RESET, mapOf(
+                "time", RESET_TIME, "weather", RESET_WEATHER, "effects", RESET_EFFECTS,
+                "rules", RESET_RULES, "all", RESET_ALL,
                 "时间", RESET_TIME,
                 "昼夜", RESET_TIME,
                 "昼夜交替", RESET_TIME,
@@ -606,6 +616,9 @@ public final class AliasTable {
                 "一切", RESET_ALL));
         // 批量清除：取值本身就是完整指令
         values.put(CommandType.CLEAR, mapOf(
+                "items", "kill @e[type=minecraft:item]",
+                "orbs", "kill @e[type=minecraft:experience_orb]",
+                "effects", RESET_EFFECTS, "mobs", CLEAR_MOBS,
                 "掉落物", "kill @e[type=minecraft:item]",
                 "物品", "kill @e[type=minecraft:item]",
                 "地上的东西", "kill @e[type=minecraft:item]",
@@ -1011,6 +1024,14 @@ public final class AliasTable {
         // 例：死亡不掉落属于 gamerule keepInventory，不归 gamemode 管。
         // 值里出现 \n 表示这一句要按顺序发多条指令（见 ParseResult#commands()）。
         Map<String, String> phrases = mapOf(
+                "keep inventory on", "gamerule keepInventory true",
+                "keep inventory off", "gamerule keepInventory false",
+                "enable keep inventory", "gamerule keepInventory true",
+                "disable keep inventory", "gamerule keepInventory false",
+                "always day", "time set day" + SEP + "gamerule doDaylightCycle false",
+                "always night", "time set night" + SEP + "gamerule doDaylightCycle false",
+                "restore daylight cycle", "gamerule doDaylightCycle true",
+                "set spawn point", "spawnpoint",
                 "死亡不掉落", "gamerule keepInventory true",
                 "开启死亡不掉落", "gamerule keepInventory true",
                 "打开死亡不掉落", "gamerule keepInventory true",
@@ -1038,6 +1059,20 @@ public final class AliasTable {
                 "杀死自己", "kill @s",
                 "自杀", "kill @s");
 
+        // Derive English names from the exact IDs in each existing allowlist.
+        for (var table : List.of(values.get(CommandType.LOCATE), values.get(CommandType.EFFECT),
+                items, enchants, entities)) {
+            for (String id : List.copyOf(table.values())) {
+                if (id.matches("#?minecraft:[a-z0-9_]+")) {
+                    String name = id.substring(id.indexOf(':') + 1);
+                    table.putIfAbsent(name, id);
+                    if (table == values.get(CommandType.LOCATE)) table.putIfAbsent(name.replace("_", ""), id);
+                }
+            }
+        }
+        for (String rule : List.copyOf(gamerules.values())) {
+            gamerules.putIfAbsent(rule.toLowerCase(java.util.Locale.ROOT), rule);
+        }
         return new AliasTable(verbs, values, items, gamerules, entities, enchants, phrases);
     }
 
