@@ -1,12 +1,20 @@
 package mcassistant.core;
 
-/** 一次请求的结果：类别 + 可选回答正文（仅 SUCCESS 携带）。 */
-public record ApiResult(ApiOutcome outcome, String answer) {
+/** 一次请求返回纯文本、已解析的等级提案或固定的失败状态。 */
+public record ApiResult(ApiOutcome outcome, String answer, LevelProposal proposal, String directive) {
     public static ApiResult failure(ApiOutcome outcome) {
-        return new ApiResult(outcome, null);
+        return new ApiResult(outcome, null, null, null);
     }
 
     public static ApiResult success(String answer) {
-        return new ApiResult(ApiOutcome.SUCCESS, answer);
+        return new ApiResult(ApiOutcome.SUCCESS, answer, null, null);
+    }
+
+    public static ApiResult directive(String value) {
+        return new ApiResult(ApiOutcome.SUCCESS, null, null, value);
+    }
+
+    static ApiResult proposed(LevelProposal proposal) {
+        return new ApiResult(ApiOutcome.SUCCESS, null, proposal, null);
     }
 }

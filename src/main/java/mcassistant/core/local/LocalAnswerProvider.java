@@ -9,4 +9,9 @@ public interface LocalAnswerProvider {
      * @return 识别为本地入口时的结果；不是本地入口时返回 {@code null}
      */
     LocalAnswer answer(String question);
+
+    /** 在游戏线程提取与本次问题有关的注册数据。 */
+    default String modelContext(String question) {
+        return "";
+    }
 }

@@ -16,10 +16,12 @@ public final class ProbeTest {
         Checks checks = new Checks();
 
         SettingsGroupTests.run(checks);
+        mcassistant.core.ProviderTests.run(checks);
         RedactorGroupTests.run(checks);
         ChatTextGroupTests.run(checks);
         QueryFlowGroupTests.run(checks);
         HttpGroupTests.run(checks);
+        LevelProposalGroupTests.run(checks);
         CredentialGroupTests.run(checks);
         LocalGroupTests.run(checks);
         SearchGroupTests.run(checks);

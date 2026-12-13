@@ -194,9 +194,9 @@ public final class SearchGroupTests {
         checks.isTrue(!happyFlow.enabled(), "提交后应立即关闭搜索");
         checks.equal(1, happy.searchCalls.get(), "一次授权只发一次搜索");
         checks.equal(1, happy.modelCalls.get(), "成功后最多一次模型总结");
-        checks.contains(happy.publicText(), "[DS #1 搜索] minecraft 红石", "公开本次搜索关键词");
-        checks.contains(happy.publicText(), "[DS #1 回复] 红石比较器", "公开模型总结");
-        checks.contains(happy.publicText(), "[DS #1 来源] 1. Nebula 红石教程 — https://example.com/redstone",
+        checks.contains(happy.publicText(), "[AI #1 搜索] minecraft 红石", "公开本次搜索关键词");
+        checks.contains(happy.publicText(), "[AI #1 回复] 红石比较器", "公开模型总结");
+        checks.contains(happy.publicText(), "[AI #1 来源] 1. Nebula 红石教程 — https://example.com/redstone",
                 "应展示来源链接");
         checks.notContains(happy.publicText(), SEARCH_KEY, "公开聊天不应出现搜索 Key");
         checks.notContains(happy.publicText(), MODEL_KEY, "公开聊天不应出现模型 Key");
@@ -228,8 +228,8 @@ public final class SearchGroupTests {
         noModelFlow.setEnabled(true);
         noModelFlow.submit("minecraft 红石", true);
         checks.contains(noModel.localText(), "没有可用的模型配置", "无模型配置时直接展示原始结果");
-        checks.contains(noModel.publicText(), "[DS #1 结果] 1. Nebula 红石教程", "应展示原始结果标题");
-        checks.contains(noModel.publicText(), "[DS #1 来源]", "原始结果也附来源");
+        checks.contains(noModel.publicText(), "[AI #1 结果] 1. Nebula 红石教程", "应展示原始结果标题");
+        checks.contains(noModel.publicText(), "[AI #1 来源]", "原始结果也附来源");
         checks.equal(0, noModel.modelCalls.get(), "无模型配置不应调用模型");
 
         Sandbox modelFail = new Sandbox();
@@ -238,7 +238,7 @@ public final class SearchGroupTests {
         modelFailFlow.setEnabled(true);
         modelFailFlow.submit("minecraft 红石", true);
         checks.contains(modelFail.publicText(), "模型总结失败", "总结失败应公开简短状态");
-        checks.contains(modelFail.publicText(), "[DS #1 结果]", "总结失败应展示原始结果");
+        checks.contains(modelFail.publicText(), "[AI #1 结果]", "总结失败应展示原始结果");
 
         Sandbox leaky = new Sandbox();
         leaky.summary = ApiResult.success("密钥是 " + SEARCH_KEY + " 请勿外传");
@@ -329,7 +329,7 @@ public final class SearchGroupTests {
         background.remove().run();
         checks.equal(1, sandbox.searchCalls.get(), "在途重复提交不能增加搜索次数");
         checks.contains(sandbox.localText(), "本机搜索", "关闭公开时关键词在本机显示");
-        checks.contains(sandbox.localText(), "[DS #1 来源]", "关闭公开时来源在本机显示");
+        checks.contains(sandbox.localText(), "[AI #1 来源]", "关闭公开时来源在本机显示");
         checks.isTrue(sandbox.publicLines.isEmpty(), "关闭公开时不发送公共聊天");
 
         flow.setEnabled(true);
@@ -337,8 +337,8 @@ public final class SearchGroupTests {
         flow.stopSharing();
         background.remove().run();
         background.remove().run();
-        checks.contains(sandbox.publicText(), "[DS #2 搜索] 公开搜索", "开启公开时发送搜索词");
-        checks.notContains(sandbox.publicText(), "[DS #2 回复]", "关闭后剩余结果不进入公共聊天");
-        checks.contains(sandbox.localText(), "[DS #2 回复]", "关闭后剩余结果改为本机显示");
+        checks.contains(sandbox.publicText(), "[AI #2 搜索] 公开搜索", "开启公开时发送搜索词");
+        checks.notContains(sandbox.publicText(), "[AI #2 回复]", "关闭后剩余结果不进入公共聊天");
+        checks.contains(sandbox.localText(), "[AI #2 回复]", "关闭后剩余结果改为本机显示");
     }
 }

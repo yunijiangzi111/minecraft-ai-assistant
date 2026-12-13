@@ -8,7 +8,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 
-/** 注册客户端 /ds 命令，按搜索开关将提问交给对应流程。 */
+/** 注册客户端 /ai 命令，按搜索开关将提问交给对应流程。 */
 public final class ProbeSession {
     private final AssistantRuntime runtime;
 
@@ -17,44 +17,64 @@ public final class ProbeSession {
     }
 
     public void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(Commands.literal("ds")
+        register(dispatcher, "ai");
+        register(dispatcher, "ds");
+    }
+
+    private void register(CommandDispatcher<CommandSourceStack> dispatcher, String name) {
+        dispatcher.register(Commands.literal(name)
                 .executes(context -> {
-                    local("用法：");
-                    local("/ds <问题>  回车直接提交，聊天框上的「公开问答」决定显示范围");
-                    local("/ds apply  执行预览过的本地预设（只执行一次）");
-                    local("打开「联网搜索」后，下一条 /ds 提问会使用一次搜索，提交后自动关闭");
-                    local("/ds search <关键词>  开启「联网搜索」后也可用此命令搜索");
-                    local("/ds cancel  取消待执行预设并关闭联网搜索");
-                    local("/ds status  查看本次连接的请求次数");
+                    local(runtime.modelStatus() + "，/ds 与 /ai 使用同一配置");
+                    local("/ai <问题>  回车直接提交，聊天框上的「公开问答」决定显示范围");
+                    local("/ai 配方 <物品名或 ID>  关闭「联网搜索」时查询已同步配方");
+                    local("/ai 把我传送到要塞  房主点击确认后定位并传送");
+                    local("/ai 让火不要再蔓延  描述目标，助手查询可用命令，点击确认后提交");
+                    local("/ai 给我加1级经验等级  提案显示后可点击确认执行");
+                    local("打开「联网搜索」后，下一条 /ai 提问会使用一次搜索，提交后自动关闭");
+                    local("/ai search <关键词>  开启「联网搜索」后也可用此命令搜索");
+                    local("/ai cancel  取消待确认操作并关闭联网搜索");
+                    local("/ai status  查看本次连接的请求次数");
                     local("按 F8 打开本机设置（端点、模型 ID、模型 Key、搜索 Key）");
                     return 1;
                 })
                 .then(Commands.literal("status").executes(context -> {
+                    local(runtime.modelStatus());
                     local(runtime.engine().status());
                     local(runtime.searchFlow().status());
                     return 1;
                 }))
                 .then(Commands.literal("send").executes(context -> {
-                    local("[DS] 直接输入 /ds <问题> 后回车即可提交");
+                    local("[AI] 直接输入 /ai <问题> 后回车即可提交");
                     return 1;
                 }))
-                .then(Commands.literal("apply").executes(context -> {
-                    runtime.engine().apply();
-                    return 1;
-                }))
+                .then(Commands.literal("apply")
+                        .then(Commands.argument("token", StringArgumentType.word()).executes(context -> {
+                            runtime.engine().clickConfirmation(StringArgumentType.getString(context, "token"), true);
+                            return 1;
+                        }))
+                        .executes(context -> {
+                            runtime.engine().apply();
+                            return 1;
+                        }))
                 .then(Commands.literal("confirm").executes(context -> {
-                    local("[DS 搜索] 打开聊天框上方的「联网搜索」，然后用 /ds 提交关键词");
+                    local("[AI 搜索] 打开聊天框上方的「联网搜索」，然后用 /ai 提交关键词");
                     return 1;
                 }))
-                .then(Commands.literal("cancel").executes(context -> {
-                    runtime.engine().cancelPreset();
-                    runtime.searchFlow().invalidate();
-                    local("[DS] 已取消待执行预设并关闭联网搜索");
-                    return 1;
-                }))
+                .then(Commands.literal("cancel")
+                        .then(Commands.argument("token", StringArgumentType.word()).executes(context -> {
+                            runtime.engine().clickConfirmation(StringArgumentType.getString(context, "token"), false);
+                            return 1;
+                        }))
+                        .executes(context -> {
+                            runtime.engine().cancel();
+                            runtime.searchFlow().invalidate();
+                            local("[AI] 已取消待确认操作并关闭联网搜索");
+                            return 1;
+                        }))
                 .then(Commands.literal("search")
                         .then(Commands.argument("query", StringArgumentType.greedyString())
                                 .executes(context -> {
+                                    runtime.engine().cancelPreset();
                                     runtime.searchFlow().submit(StringArgumentType.getString(context, "query"),
                                             runtime.engine().publicAnswers());
                                     return 1;
@@ -63,6 +83,7 @@ public final class ProbeSession {
                         .executes(context -> {
                             String question = StringArgumentType.getString(context, "question");
                             if (runtime.searchFlow().enabled()) {
+                                runtime.engine().cancelPreset();
                                 runtime.searchFlow().submit(question, runtime.engine().publicAnswers());
                             } else {
                                 runtime.engine().submit(question);

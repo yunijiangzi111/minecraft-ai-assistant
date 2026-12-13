@@ -2,19 +2,31 @@ package mcassistant.probe;
 
 import mcassistant.chatcmd.ChatCmdBridge;
 import mcassistant.core.AssistantSettings;
+import mcassistant.core.ModelProvider;
+import mcassistant.core.Redactor;
 import mcassistant.core.ChatApiClient;
+import mcassistant.core.CommandRequest;
+import mcassistant.core.EffectRequest;
 import mcassistant.core.CredentialManager;
 import mcassistant.core.Diagnostics;
 import mcassistant.core.QueryEngine;
 import mcassistant.core.SettingsStore;
 import mcassistant.core.search.SearchApiClient;
 import mcassistant.core.search.SearchFlow;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.client.ClientCommandHandler;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -74,6 +86,31 @@ public final class AssistantRuntime {
         return settings;
     }
 
+    public String modelStatus() {
+        if (!settings.isConfigured() || Redactor.hasSensitive(settings.model(), currentKey(), searchKey())) {
+            return "[AI] 尚未配置有效模型，按 F8 设置";
+        }
+        return "[AI] " + ModelProvider.of(settings.endpoint()).label + " · " + settings.model()
+                + (hasBoundKey() ? "" : "（未绑定 Key）");
+    }
+
+    private SettingsStore profile(ModelProvider provider) {
+        return new SettingsStore(baseDir.resolve("config/profiles").resolve(provider.name())
+                .resolve(SettingsStore.FILE_NAME));
+    }
+
+    public AssistantSettings savedModel(ModelProvider provider) {
+        if (settings.isConfigured() && ModelProvider.of(settings.endpoint()) == provider) return settings;
+        AssistantSettings saved = profile(provider).load();
+        return saved.isConfigured() && ModelProvider.of(saved.endpoint()) == provider
+                ? saved : provider.defaults();
+    }
+
+    public boolean hasKeyFor(String endpoint) {
+        return ModelProvider.endpointError(endpoint) == null
+                && credentials.read(CredentialManager.targetFor(gameDir, endpoint)) != null;
+    }
+
     public String startupNotice() {
         return startupNotice;
     }
@@ -108,7 +145,7 @@ public final class AssistantRuntime {
     }
 
     public String currentKey() {
-        if (settings.credentialTarget().isEmpty()) {
+        if (settings.credentialTarget().isEmpty() || ModelProvider.endpointError(settings.endpoint()) != null) {
             return null;
         }
         if (!settings.credentialTarget().equals(expectedTarget())) {
@@ -148,7 +185,7 @@ public final class AssistantRuntime {
             return new SaveResult(false, keyError);
         }
         credentials.write(searchTarget(), key);
-        searchFlow().invalidate();
+        searchFlow().invalidateModel();
         String notice = credentials.notice();
         if (!notice.isEmpty()) {
             return new SaveResult(true, "搜索 Key 已保存，但" + notice);
@@ -161,7 +198,7 @@ public final class AssistantRuntime {
             return new SaveResult(false, "本机没有已保存的搜索 Key");
         }
         boolean deleted = credentials.delete(searchTarget());
-        searchFlow().invalidate();
+        searchFlow().invalidateModel();
         if (!deleted) {
             return new SaveResult(false, "系统凭据删除未确认，请重启后再次删除");
         }
@@ -170,7 +207,7 @@ public final class AssistantRuntime {
 
     /** 保存端点、模型 ID，并按需写入/更新 Key。返回给界面显示的结果文案。 */
     public SaveResult saveSettings(String endpoint, String model, String enteredKey) {
-        String endpointError = AssistantSettings.endpointError(endpoint);
+        String endpointError = ModelProvider.endpointError(endpoint);
         if (endpointError != null) {
             return new SaveResult(false, endpointError);
         }
@@ -195,26 +232,25 @@ public final class AssistantRuntime {
         if (endpointError != null) {
             return new SaveResult(false, endpointError);
         }
-        if (!key.isEmpty()) {
-            credentials.write(target, key);
+        if (Redactor.hasSensitive(candidate.model(), keyForEndpoint, searchKey())
+                || Redactor.hasSensitive(candidate.endpoint(), keyForEndpoint, searchKey())
+                || Redactor.hasSensitive(candidate.model(), currentKey())
+                || Redactor.hasSensitive(candidate.endpoint(), currentKey())) {
+            return new SaveResult(false, "地址或模型 ID 包含疑似密钥，请检查输入框");
         }
         try {
+            // 为旧版配置补存上一次的选择。这里只写公开的端点和模型 ID。
+            if (settings.isConfigured() && !Redactor.hasSensitive(settings.model(), currentKey(), searchKey())) {
+                profile(ModelProvider.of(settings.endpoint())).save(settings.withCredentialTarget(""));
+            }
             settingsStore.save(candidate.withCredentialTarget(target));
         } catch (IOException e) {
             return new SaveResult(false, "保存配置失败：" + e.getClass().getSimpleName());
         }
-        AssistantSettings previous = settings;
-        settings = settingsStore.load();
-        if (engine != null) {
-            engine.cancelPreset();
-        }
-        if (searchFlow != null) {
-            // 切换设置后，之前没执行的搜索授权一律作废
-            searchFlow.invalidate();
-        }
-        if (!previous.endpoint().equals(settings.endpoint()) || !previous.model().equals(settings.model())) {
-            localKnowledge.invalidate();
-        }
+        if (!key.isEmpty()) credentials.write(target, key);
+        settings = candidate.withCredentialTarget(target);
+        invalidateModel();
+        localKnowledge.invalidate();
         String notice = credentials.notice();
         if (!notice.isEmpty()) {
             return new SaveResult(true, "配置已保存，但" + notice);
@@ -222,22 +258,26 @@ public final class AssistantRuntime {
         return new SaveResult(true, "配置已保存并绑定到本实例与当前端点");
     }
 
-    /** 删除本机保存的 Key 并解除绑定。 */
-    public SaveResult deleteKey() {
-        if (settings.credentialTarget().isEmpty()) {
-            return new SaveResult(false, "本机没有已绑定的 API Key");
+    private void invalidateModel() {
+        if (engine != null) engine.invalidateModel();
+        if (searchFlow != null) searchFlow.invalidateModel();
+    }
+
+    /** 只删除界面当前所选端点的凭据，不信任配置文件中提供的目标名。 */
+    public SaveResult deleteKey(String endpoint) {
+        if (!hasKeyFor(endpoint)) return new SaveResult(false, "此接口尚未绑定 Key");
+        String target = CredentialManager.targetFor(gameDir, endpoint);
+        if (target.equals(expectedTarget())) {
+            try {
+                settingsStore.save(settings.withCredentialTarget(""));
+            } catch (IOException e) {
+                return new SaveResult(false, "无法解除当前配置的绑定");
+            }
+            settings = settings.withCredentialTarget("");
+            invalidateModel();
         }
-        boolean deleted = credentials.delete(settings.credentialTarget());
-        try {
-            settingsStore.save(settings.withCredentialTarget(""));
-        } catch (IOException e) {
-            return new SaveResult(false, "删除 Key 失败：" + e.getClass().getSimpleName());
-        }
-        settings = settingsStore.load();
-        if (!deleted) {
-            return new SaveResult(false, "系统凭据删除未确认，请重启后再次删除");
-        }
-        return new SaveResult(true, "已删除本机保存的 API Key");
+        if (!credentials.delete(target)) return new SaveResult(false, "系统凭据删除未确认，请重启后检查");
+        return new SaveResult(true, "已删除所选接口的 Key");
     }
 
     public void invalidateLocalData() {
@@ -251,6 +291,10 @@ public final class AssistantRuntime {
                     this::searchKey, new ChatApiClient(), diagnostics, background, minecraft);
             engine.setLocalProvider(localKnowledge);
             engine.setCommandRunner(this::runCommand);
+            engine.setProposalChecks(this::proposalContext, this::proposalAllowed);
+            engine.setConfirmationControls(this::localConfirmationControls);
+            engine.setActionResolver(this::prepareAction);
+            engine.setCommandCatalog(this::commandRoots, this::commandUsage);
         }
         return engine;
     }
@@ -265,7 +309,92 @@ public final class AssistantRuntime {
         return searchFlow;
     }
 
-    /** 预设执行：走玩家自己的命令通道，权限由服务器校验，客户端不绕过任何检查。 */
+    private record ProposalContext(LocalPlayer player, ClientLevel level, ClientPacketListener connection) {}
+
+    private ProposalContext proposalContext() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.player == null || minecraft.level == null || minecraft.getConnection() == null) {
+            return null;
+        }
+        return new ProposalContext(minecraft.player, minecraft.level, minecraft.getConnection());
+    }
+
+    private boolean proposalAllowed(String command) {
+        ProposalContext context = proposalContext();
+        if (context == null) {
+            return false;
+        }
+        var connection = context.connection();
+        var parsed = connection.getCommands().parse(command, connection.getSuggestionsProvider());
+        return !parsed.getReader().canRead() && parsed.getExceptions().isEmpty()
+                && parsed.getContext().getLastChild().getCommand() != null;
+    }
+
+    private List<String> commandRoots() {
+        var context = proposalContext();
+        if (context == null) return List.of();
+        var clientOnly = ClientCommandHandler.getDispatcher();
+        return context.connection().getCommands().getRoot().getChildren().stream()
+                .map(node -> node.getName())
+                .filter(name -> clientOnly == null || clientOnly.getRoot().getChild(name) == null)
+                .sorted().toList();
+    }
+
+    private String commandUsage(String name) {
+        var context = proposalContext();
+        if (context == null) return "";
+        var commands = context.connection().getCommands();
+        var node = commands.getRoot().getChild(name);
+        if (node == null) return "";
+        var target = node.getRedirect() == null ? node : node.getRedirect();
+        var paths = commands.getAllUsage(target, context.connection().getSuggestionsProvider(), true);
+        StringBuilder usage = new StringBuilder();
+        for (String path : paths) {
+            if (usage.length() + name.length() + path.length() > 24000) break;
+            usage.append(name).append(' ').append(path).append('\n');
+        }
+        return usage.toString().strip();
+    }
+
+    private QueryEngine.Action prepareAction(String question) {
+        String request = CommandRequest.imperative(question);
+        if (CommandRequest.toStronghold(request)) {
+            if (Minecraft.getInstance().getSingleplayerServer() == null) {
+                return new QueryEngine.Action("传送到要塞内部目前支持单人和自己开房的世界。", null);
+            }
+            if (!proposalAllowed("teleport @s ~ ~ ~") || !proposalAllowed("locate structure #minecraft:eye_of_ender_located")) {
+                return new QueryEngine.Action("传送到要塞需要当前世界的定位和传送权限。", null);
+            }
+            return new QueryEngine.Action("传送到最近的要塞内部", StrongholdTravel::start);
+        }
+        var effect = EffectRequest.resolve(request, () -> Minecraft.getInstance().player.getActiveEffects().stream()
+                .map(instance -> new EffectRequest.Effect(instance.getEffect().getRegisteredName(),
+                        instance.getEffect().value().getDisplayName().getString())).toList());
+        List<String> commands;
+        if (effect != null) {
+            if (!effect.notice().isEmpty()) return new QueryEngine.Action(effect.notice(), null);
+            commands = List.of(effect.command());
+        } else if (question.startsWith("执行 /")) {
+            commands = List.of(question.substring("执行 /".length()).strip());
+        } else {
+            commands = ChatCmdBridge.proposedCommands(request);
+        }
+        if (commands.isEmpty()) return null;
+        String preview = "/" + String.join(" → /", commands);
+        if (!commands.stream().allMatch(this::proposalAllowed)) {
+            return new QueryEngine.Action("当前连接无法使用 " + preview + "，请检查命令和权限。", null);
+        }
+        return new QueryEngine.Action(preview, () -> {
+            if (!commands.stream().allMatch(this::proposalAllowed)) {
+                localLine("[AI] 当前连接的命令或权限已变更，请重新提出操作");
+                return;
+            }
+            commands.forEach(this::runCommand);
+            localLine("[AI] 已提交 " + preview);
+        });
+    }
+
+    /** 预设及提案都经由本地玩家连接提交。 */
     private void runCommand(String command) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.player == null) {
@@ -285,6 +414,27 @@ public final class AssistantRuntime {
         ChatCmdBridge.resetSession();
     }
 
+    /** 玩家实体重建时撤销依赖旧实体的操作，联机聊天仍使用原连接。 */
+    public void onPlayerReplaced() {
+        if (engine != null) {
+            engine.cancelPreset();
+        }
+        if (searchFlow != null) {
+            searchFlow.invalidate();
+        }
+        localKnowledge.invalidate();
+        ChatCmdBridge.resetSession();
+    }
+
+    public void setPublicAnswers(boolean enabled) {
+        engine().setPublicAnswers(enabled);
+        if (!enabled) {
+            searchFlow().stopSharing();
+        }
+        localLine(enabled ? "[AI] 公开问答已开启。新问题和回复会发到当前游戏的普通聊天。"
+                : "[AI] 公开问答已关闭。未发出的问答只在本机显示。");
+    }
+
     public void shutdown() {
         background.shutdownNow();
     }
@@ -294,7 +444,28 @@ public final class AssistantRuntime {
         if (minecraft == null || minecraft.gui == null) {
             return;
         }
-        minecraft.gui.getChat().addMessage(AssistantProbe.replyDisplay(line, Component.literal(line)));
+        minecraft.gui.getChat().addMessage(AssistantProbe.chatDisplay(line, Component.literal(line)));
+    }
+
+    private void localConfirmationControls(String token, String command) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.gui == null) {
+            return;
+        }
+        boolean travel = command.equals("传送到最近的要塞内部");
+        String detail = travel || command.startsWith("/") ? command : "/" + command;
+        Component controls = Component.literal("[AI] " + detail + "  ")
+                .append(confirmationButton(travel ? "[确认传送]" : "[确认执行]", ChatFormatting.GREEN,
+                        "/ai apply " + token, "点击确认：" + detail));
+        minecraft.gui.getChat().addMessage(controls);
+    }
+
+    private static Component confirmationButton(String label, ChatFormatting color, String action, String hint) {
+        return Component.literal(label).withStyle(style -> style.withColor(color)
+                .withBold(true)
+                .withUnderlined(true)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, action))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hint))));
     }
 
     private void publicLine(String line) {

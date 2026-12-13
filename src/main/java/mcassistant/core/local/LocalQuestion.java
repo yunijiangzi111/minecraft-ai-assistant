@@ -1,5 +1,7 @@
 package mcassistant.core.local;
 
+import java.util.regex.Pattern;
+
 /**
  * 本地数据的固定入口识别（纯 Java，方便离线测试）。
  *
@@ -10,6 +12,8 @@ public enum LocalQuestion {
     HELD_ITEM,
     /** 「手上物品怎么合成」这类：查主手物品作为产物的运行时配方。 */
     HELD_RECIPE,
+    /** 按玩家输入的物品名或 ID 查配方。 */
+    NAMED_RECIPE,
     /** 不是本地入口。 */
     NONE;
 
@@ -19,8 +23,43 @@ public enum LocalQuestion {
     private static final String[] HELD_TOKENS = {"手上", "手里", "手持", "主手", "拿的", "拿着", "手中"};
     private static final String[] RECIPE_TOKENS = {"怎么合成", "如何合成", "怎样合成", "合成", "制作", "怎么做",
             "怎么获得", "如何获得", "配方", "怎么弄", "如何得到"};
+    private static final Pattern RECIPE_COMMAND = Pattern.compile("配方(?:(?:\\s*[:：]\\s*|\\s+)(.*))?");
+    private static final String MAKE = "(?:怎么|如何|怎样)(?:合成|制作|做)";
+    private static final String END = "\\s*(?:呢|呀|啊|吗)?[？?！!。]*";
+    private static final Pattern RECIPE_QUESTION = Pattern.compile(
+            "(.+?)\\s*(?:" + MAKE + "|(?:有哪[些几]种?|有什么)(?:合成)?配方"
+                    + "|的?(?:合成)?配方(?:是什么|是啥|有哪些|有哪几种|有什么|都有哪些)?)" + END);
+    private static final Pattern MAKE_FIRST = Pattern.compile(MAKE + "\\s*(?:一个|一把|一份)?(.+?)" + END);
+    private static final Pattern REQUEST_PREFIX = Pattern.compile(
+            "^(?:(?:请问|请帮我查一下|帮我查一下|我想知道)\\s*[，,]?\\s*)?"
+                    + "(?:(?:这个|当前|本)(?:整合包|包)(?:里面|里|中)?的?\\s*)?");
 
-    public static LocalQuestion detect(String question) {
+    public static Request parse(String raw) {
+        String question = raw == null ? "" : raw.strip();
+        var command = RECIPE_COMMAND.matcher(question);
+        if (command.matches()) {
+            return new Request(NAMED_RECIPE, command.group(1) == null ? "" : command.group(1).strip());
+        }
+        LocalQuestion held = detectHeld(question);
+        if (held != NONE) {
+            return new Request(held, "");
+        }
+        String subject = REQUEST_PREFIX.matcher(question).replaceFirst("");
+        var named = RECIPE_QUESTION.matcher(subject);
+        if (named.matches()) {
+            return new Request(NAMED_RECIPE, named.group(1).strip());
+        }
+        var makeFirst = MAKE_FIRST.matcher(subject);
+        if (makeFirst.matches()) {
+            return new Request(NAMED_RECIPE, makeFirst.group(1).strip());
+        }
+        return new Request(NONE, "");
+    }
+
+    public record Request(LocalQuestion kind, String target) {
+    }
+
+    private static LocalQuestion detectHeld(String question) {
         String q = normalize(question);
         if (q.isEmpty() || q.length() > MAX_LOCAL_CHARS) {
             return NONE;
@@ -30,7 +69,7 @@ public enum LocalQuestion {
         if (held && recipe) {
             return HELD_RECIPE;
         }
-        if (held) {
+        if (held && (q.length() <= 3 || containsAny(q, new String[]{"什么", "是啥", "看下", "看看", "查看", "识别", "信息"}))) {
             return HELD_ITEM;
         }
         if (q.equals("这是什么") || q.equals("这是什么物品") || q.equals("这是啥")) {

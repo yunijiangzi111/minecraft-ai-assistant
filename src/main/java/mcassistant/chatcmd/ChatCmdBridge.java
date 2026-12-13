@@ -43,14 +43,15 @@ import java.util.regex.Pattern;
  * 并增加「AI 助手自己发出的公共消息不得影响待确认/定位回执」的守卫。
  *
  * <p>独立性：本类只处理 {@code #} 开头的玩家输入。AI 助手的 {@code /ds} 命令和自动发出的
- * {@code [DS ...]} 公共消息都不经过这里，双方的待确认状态互不干扰。
+ * {@code [AI ...]} 公共消息都不经过这里，双方的待确认状态互不干扰。
  */
 public final class ChatCmdBridge {
 
     /** 独立 ChatCmd JAR 的模组 ID；检测到它就不再注册合包内置的 {@code #} 处理。 */
     public static final String STANDALONE_MOD_ID = "chatcmd";
 
-    private static final CommandParser PARSER = new CommandParser(AliasTable.defaultTable(),
+    private static final AliasTable ALIASES = AliasTable.defaultTable();
+    private static final CommandParser PARSER = new CommandParser(ALIASES,
             new RegistryItemIdResolver(), EnchantSyntax.ITEM_COMPONENT);
 
     /** 逃生通道的重入守卫：{@code ClientChatEvent} 在 {@code sendChat} 的第一行同步触发。 */
@@ -71,7 +72,7 @@ public final class ChatCmdBridge {
             Pattern.compile("\\[\\s*(-?\\d+)\\s*[,，]\\s*(~|-?\\d+)\\s*[,，]\\s*(-?\\d+)\\s*\\]");
 
     /** AI 助手的公共消息前缀；这类消息只展示，不能创建或清掉本地操作。 */
-    private static final String ASSISTANT_PREFIX = "[DS ";
+    private static final String ASSISTANT_PREFIX = "[AI ";
 
     /** Shift+3 打开聊天框并预填 {@code #}，与原版 {@code /} 键一致。 */
     private static KeyMapping openChat;
@@ -101,6 +102,20 @@ public final class ChatCmdBridge {
         return disabled;
     }
 
+    /** 仅构造 /ds 的执行预览，不触发 # 的执行或确认状态。 */
+    public static List<String> proposedCommands(String request) {
+        String body = request.startsWith("#") ? request.substring(1) : request;
+        if (body.isBlank() || (ALIASES.findLongestVerbPrefix(body).isEmpty() && ALIASES.phrase(body).isEmpty())) {
+            return List.of();
+        }
+        ParseResult result = PARSER.parse("#" + body);
+        if (result.status() != ParseResult.Status.OK && result.status() != ParseResult.Status.CONFIRM) {
+            return List.of();
+        }
+        boolean adapt = serverEnchantNeedsAdd();
+        return result.commands().stream().map(cmd -> ServerCompat.adaptEnchant(cmd, adapt)).toList();
+    }
+
     /** 检测到独立 ChatCmd 时给玩家的一句说明；未冲突时为空串。 */
     public static String conflictNotice() {
         return disabled
@@ -120,7 +135,7 @@ public final class ChatCmdBridge {
      * 以玩家身份发出 AI 助手的公共消息。
      *
      * <p>{@code sendChat} 会同步触发 {@link ClientChatEvent}，这里用守卫让那条事件不参与
-     * {@code #} 解析，避免把 {@code [DS #1 提问] ...} 当成玩家输入，也避免清掉高危待确认状态。
+     * {@code #} 解析，避免把 {@code [AI #1 提问] ...} 当成玩家输入，也避免清掉高危待确认状态。
      */
     public static void sendAssistantChat(String line) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -136,7 +151,7 @@ public final class ChatCmdBridge {
     }
 
     private static boolean isAssistantMessage(String message) {
-        return message != null && message.startsWith(ASSISTANT_PREFIX);
+        return message != null && (message.startsWith(ASSISTANT_PREFIX) || message.startsWith("[DS "));
     }
 
     private static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {

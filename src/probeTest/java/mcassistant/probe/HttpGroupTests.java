@@ -78,8 +78,14 @@ public final class HttpGroupTests {
             checks.isTrue(requestJson.has("model"), "请求体应含 model");
             checks.isTrue(requestJson.has("messages"), "请求体应含 messages");
             checks.isTrue(!requestJson.has("stream"), "请求体不应含 stream");
-            JsonObject message = requestJson.getAsJsonArray("messages").get(0).getAsJsonObject();
+            var messages = requestJson.getAsJsonArray("messages");
+            checks.equal(2, messages.size(), "普通问答只发送固定排版提示和原始问题");
+            JsonObject instructions = messages.get(0).getAsJsonObject();
+            checks.equal("system", instructions.get("role").getAsString(), "排版提示单独作为固定系统消息");
+            checks.contains(instructions.get("content").getAsString(), "第一行直接给结论", "提示聊天栏短答格式");
+            JsonObject message = messages.get(1).getAsJsonObject();
             checks.equal(2, message.size(), "消息只应有 role 与 content");
+            checks.equal("user", message.get("role").getAsString(), "原始问题保持用户角色");
             checks.equal("测试问题", message.get("content").getAsString(), "应发送原始问题");
             checks.equal("test-model", requestJson.get("model").getAsString(), "应发送模型 ID");
 

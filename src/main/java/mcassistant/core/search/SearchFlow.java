@@ -38,7 +38,7 @@ public final class SearchFlow {
     private boolean enabled;
     private boolean publicReply;
     private int nextId = 1;
-    private int generation;
+    private volatile int generation;
     private boolean inFlight;
     private int searches;
     private int summaries;
@@ -76,28 +76,28 @@ public final class SearchFlow {
     /** 提交即用掉本次授权，包括校验失败和已有请求在途的情况。 */
     public boolean submit(String raw, boolean publicAnswers) {
         if (!enabled) {
-            localChat.accept("[DS 搜索] 请先打开聊天框上方的「联网搜索」");
+            localChat.accept("[AI 搜索] 请先打开聊天框上方的「联网搜索」");
             return false;
         }
         invalidate();
         String query = raw == null ? "" : raw.strip();
         String error = queryError(query);
         if (error != null) {
-            localChat.accept("[DS 搜索] " + error);
+            localChat.accept("[AI 搜索] " + error);
             return false;
         }
         if (inFlight) {
-            localChat.accept("[DS 搜索] 上一个请求仍在进行，请稍后再试");
+            localChat.accept("[AI 搜索] 上一个请求仍在进行，请稍后再试");
             return false;
         }
         String key = searchKeySupplier.get();
         if (key == null || key.isBlank()) {
-            localChat.accept("[DS 搜索] 尚未配置搜索 Key，按 F8 打开设置填写搜索凭据后再试");
+            localChat.accept("[AI 搜索] 尚未配置搜索 Key，按 F8 打开设置填写搜索凭据后再试");
             return false;
         }
         String modelKey = modelKeySupplier.get();
         if (Redactor.hasSensitive(query, modelKey, key)) {
-            localChat.accept("[DS 搜索] 搜索词包含疑似密钥或凭据，已拒绝发送");
+            localChat.accept("[AI 搜索] 搜索词包含疑似密钥或凭据，已拒绝发送");
             return false;
         }
         AssistantSettings settings = modelSettingsSupplier.get();
@@ -106,8 +106,9 @@ public final class SearchFlow {
         publicReply = publicAnswers;
         searches++;
         final int startedGeneration = generation;
-        publish("[DS #" + id + " 搜索] " + query);
+        publish("[AI #" + id + " 搜索] " + query);
         background.execute(() -> {
+            if (generation != startedGeneration) return;
             long start = System.nanoTime();
             SearchResult result = searchSafely(key, query);
             long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
@@ -135,8 +136,8 @@ public final class SearchFlow {
         if (status != SearchStatus.SUCCESS) {
             inFlight = false;
             diagnostics.record("#" + id, status.code(), elapsedMs, SERVICE_LABEL);
-            publish("[DS #" + id + " 搜索状态] " + status.publicText());
-            localChat.accept("[DS 诊断] #" + id + " SEARCH_" + status.code() + " " + elapsedMs + "ms");
+            publish("[AI #" + id + " 搜索状态] " + status.publicText());
+            localChat.accept("[AI 诊断] #" + id + " SEARCH_" + status.code() + " " + elapsedMs + "ms");
             return;
         }
         List<SearchHit> hits = result.hits().stream()
@@ -148,13 +149,14 @@ public final class SearchFlow {
                 || Redactor.hasSensitive(settings.model(), modelKey, searchKey)) {
             inFlight = false;
             diagnostics.record("#" + id, "SEARCH_OK_NO_SUMMARY", elapsedMs, SERVICE_LABEL);
-            localChat.accept("[DS 搜索] 没有可用的模型配置，直接展示原始结果");
+            localChat.accept("[AI 搜索] 没有可用的模型配置，直接展示原始结果");
             publishHits(id, hits);
             return;
         }
         String prompt = summaryPrompt(query, hits);
         summaries++;
         background.execute(() -> {
+            if (generation != startedGeneration) return;
             long start = System.nanoTime();
             ApiResult summary = askSafely(settings, modelKey, prompt);
             long summaryMs = (System.nanoTime() - start) / 1_000_000L;
@@ -182,20 +184,16 @@ public final class SearchFlow {
                 ? ApiOutcome.INVALID_RESPONSE : result.outcome();
         if (outcome == ApiOutcome.SUCCESS) {
             String answer = Redactor.scrubForSharing(result.answer(), modelKey, searchKey);
-            List<String> chunks = ChatText.chunks(answer);
-            if (!chunks.isEmpty()) {
-                for (int i = 0; i < chunks.size(); i++) {
-                    String prefix = i == 0 ? "[DS #" + id + " 回复] " : "[DS #" + id + " 回复·续] ";
-                    publish(prefix + chunks.get(i));
-                }
+            String readable = Redactor.scrubForSharing(ChatText.plainReply(answer), modelKey, searchKey);
+            if (!readable.isEmpty()) {
+                ChatText.replyLines(id, readable, publicReply).forEach(this::publish);
                 publishSources(id, hits);
                 diagnostics.record("#" + id, "SEARCH_OK", elapsedMs, SERVICE_LABEL);
-                localChat.accept("[DS 诊断] #" + id + " SEARCH_OK " + elapsedMs + "ms");
                 return;
             }
         }
         diagnostics.record("#" + id, "SUMMARY_" + outcome.code(), elapsedMs, endpoint);
-        publish("[DS #" + id + " 状态] 模型总结失败（" + outcome.publicText()
+        publish("[AI #" + id + " 状态] 模型总结失败（" + outcome.publicText()
                 + "），以下是原始结果");
         publishHits(id, hits);
     }
@@ -208,7 +206,7 @@ public final class SearchFlow {
                     + (hit.snippet().isEmpty() ? "" : " — " + hit.snippet());
             List<String> chunks = ChatText.chunks(line);
             for (int c = 0; c < chunks.size(); c++) {
-                String prefix = c == 0 ? "[DS #" + id + " 结果] " : "[DS #" + id + " 结果·续] ";
+                String prefix = c == 0 ? "[AI #" + id + " 结果] " : "[AI #" + id + " 结果·续] ";
                 publish(prefix + chunks.get(c));
             }
         }
@@ -222,7 +220,7 @@ public final class SearchFlow {
             if (url.isEmpty()) {
                 continue;
             }
-            String line = "[DS #" + id + " 来源] " + (index + 1) + ". " + hit.title() + " — " + url;
+            String line = "[AI #" + id + " 来源] " + (index + 1) + ". " + hit.title() + " — " + url;
             if (line.length() <= 256) {
                 publish(line);
                 index++;
@@ -277,14 +275,18 @@ public final class SearchFlow {
         enabled = false;
     }
 
-    public void reset() {
+    public void invalidateModel() {
         invalidate();
         stopSharing();
         inFlight = false;
+        generation++;
+    }
+
+    public void reset() {
+        invalidateModel();
         searches = 0;
         summaries = 0;
         nextId = 1;
-        generation++;
     }
 
     public static String queryError(String query) {

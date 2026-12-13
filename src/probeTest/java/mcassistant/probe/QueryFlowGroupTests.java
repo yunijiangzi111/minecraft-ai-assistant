@@ -68,6 +68,7 @@ public final class QueryFlowGroupTests {
         searchCredentialIsolation(checks, dir);
         duplicateAndLate(checks, dir);
         longAnswer(checks, dir);
+        switchProvider(checks, dir);
     }
 
     private static void inputChecks(Checks checks, Path dir) {
@@ -128,8 +129,9 @@ public final class QueryFlowGroupTests {
         checks.isTrue(!engine.publicAnswers(), "新连接默认关闭问答公开");
         engine.submit("只在本机查看");
         checks.equal(List.of("只在本机查看"), supplied, "一次回车立即且仅发起一次模型调用");
-        checks.contains(sandbox.localText(), "[DS #1 提问] 只在本机查看", "本机显示提问");
-        checks.contains(sandbox.localText(), "[DS #1 回复] 本机测试回答", "本机显示回复");
+        checks.contains(sandbox.localText(), "[AI #1 提问] 只在本机查看", "本机显示提问");
+        checks.contains(sandbox.localText(), "[AI #1 回复] 本机测试回答", "本机显示回复");
+        checks.notContains(sandbox.localText(), "[AI 诊断]", "正常回答不在聊天栏显示诊断");
         checks.isTrue(sandbox.publicLines.isEmpty(), "关闭公开时两条都不发到公共聊天");
     }
 
@@ -143,12 +145,12 @@ public final class QueryFlowGroupTests {
         checks.isTrue(sandbox.publicLines.isEmpty(), "打开公开不会把已提交的私密回答发到公共聊天");
 
         engine.submit("这个问题已公开");
-        checks.equal(List.of("[DS #2 提问] 这个问题已公开"), sandbox.publicLines, "公开开关对下一次提问生效");
+        checks.equal(List.of("[AI #2 提问] 这个问题已公开"), sandbox.publicLines, "公开开关对下一次提问生效");
         engine.setPublicAnswers(false);
         engine.setPublicAnswers(true);
         sandbox.queued.remove().run();
         checks.equal(1, sandbox.publicLines.size(), "关闭公开后，这条在途回复保持私密");
-        checks.contains(sandbox.localText(), "[DS #2 回复] 这是测试回答", "撤回公开后的答复仍在本机显示");
+        checks.contains(sandbox.localText(), "[AI #2 回复] 这是测试回答", "撤回公开后的答复仍在本机显示");
 
         engine.reset();
         checks.isTrue(!engine.publicAnswers(), "换连接恢复默认的本机显示");
@@ -163,8 +165,8 @@ public final class QueryFlowGroupTests {
         engine.submit("今天天气怎么样");
 
         checks.equal(2, sandbox.publicLines.size(), "成功流程应公开发送 2 行（提问 + 回复）");
-        checks.equal("[DS #1 提问] 今天天气怎么样", sandbox.publicLines.get(0), "先公开问题");
-        checks.equal("[DS #1 回复] 这是测试回答", sandbox.publicLines.get(1), "再公开回答");
+        checks.equal("[AI #1 提问] 今天天气怎么样", sandbox.publicLines.get(0), "先公开问题");
+        checks.equal("[AI #1 回复] 这是测试回答", sandbox.publicLines.get(1), "再公开回答");
         checks.equal("本次连接实际启动的请求次数：1", engine.status(), "请求次数只统计实际启动的请求");
 
         String diagnostics = Files.readString(log, StandardCharsets.UTF_8);
@@ -245,6 +247,29 @@ public final class QueryFlowGroupTests {
         checks.contains(sandbox.publicText(), "回答含敏感内容，已隐藏", "普通模型回答沿用敏感内容错误");
     }
 
+    private static void switchProvider(Checks checks, Path dir) {
+        Sandbox box = new Sandbox(dir.resolve("switch.log"));
+        List<String> calls = new ArrayList<>();
+        box.client = (endpoint, model, key, text) -> {
+            calls.add(model);
+            return calls.size() == 1 ? ApiResult.failure(ApiOutcome.TOOL_UNAVAILABLE) : ApiResult.success("普通回答");
+        };
+        QueryEngine engine = box.engine(box.queued::add);
+        engine.setPublicAnswers(true);
+        engine.submit("旧服务");
+        engine.invalidateModel();
+        box.settings = mcassistant.core.ModelProvider.QWEN.defaults();
+        box.queued.remove().run();
+        checks.isTrue(calls.isEmpty(), "切换后丢弃旧排队请求");
+        checks.isTrue(!engine.publicAnswers(), "更换服务关闭公开");
+        engine.setProposalChecks(() -> "world", value -> true);
+        engine.setCommandCatalog(() -> List.of("time"), root -> "time set day");
+        engine.submit("红石是什么");
+        while (!box.queued.isEmpty()) box.queued.remove().run();
+        checks.equal(List.of("qwen-flash", "qwen-flash"), calls, "工具不可用时仅向所选模型补发一次普通请求");
+        checks.contains(box.localText(), "普通回答", "兼容接口返回文本");
+    }
+
     private static void longAnswer(Checks checks, Path dir) {
         Sandbox sandbox = new Sandbox(dir.resolve("long.log"));
         String answer = "字".repeat(500);
@@ -255,8 +280,8 @@ public final class QueryFlowGroupTests {
         engine.submit("长回答测试");
         int replyLines = sandbox.publicLines.size() - 1;
         checks.equal(3, replyLines, "500 字回答应分成 3 块");
-        checks.isTrue(sandbox.publicLines.get(1).startsWith("[DS #1 回复] "), "第一块用回复前缀");
-        checks.isTrue(sandbox.publicLines.get(2).startsWith("[DS #1 回复·续] "), "后续块用续行前缀");
+        checks.isTrue(sandbox.publicLines.get(1).startsWith("[AI #1 回复] "), "第一块用回复前缀");
+        checks.isTrue(sandbox.publicLines.get(2).startsWith("[AI #1] "), "后续块用简短前缀");
         for (int i = 1; i < sandbox.publicLines.size(); i++) {
             checks.isTrue(sandbox.publicLines.get(i).length() <= 200, "单行不应刷屏");
         }

@@ -19,6 +19,7 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RecipesUpdatedEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.ServerChatEvent;
 
 import java.util.regex.Pattern;
 
@@ -26,8 +27,10 @@ import java.util.regex.Pattern;
 @Mod(value = AssistantProbe.MOD_ID, dist = Dist.CLIENT)
 public final class AssistantProbe {
     public static final String MOD_ID = "mcassistant_probe";
-    private static final Pattern REPLY_PREFIX = Pattern.compile("\\[DS #[0-9]+ (?:回复(?:·续)?|本地(?:·续)?)\\] ");
-    private static final int REPLY_BLUE = 0x55AAFF;
+    private static final Pattern REPLY_PREFIX = Pattern.compile("\\[(?:DS|AI) #[0-9]+(?: (?:回复|本地)(?:·续)?)?\\] ");
+    private static final int REPLY_BLUE = 0x86C5FF;
+    private static final Pattern QUESTION_PREFIX = Pattern.compile("\\[(?:DS|AI) #[0-9]+ (?:提问|搜索)\\] ");
+    private static final int QUESTION_GOLD = 0xFFDD88;
 
     private final AssistantRuntime runtime;
     private final ChatToolbar toolbar;
@@ -47,7 +50,8 @@ public final class AssistantProbe {
         NeoForge.EVENT_BUS.addListener(this::onClone);
         NeoForge.EVENT_BUS.addListener(this::onRecipesUpdated);
         NeoForge.EVENT_BUS.addListener(toolbar::install);
-        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, AssistantProbe::colorReply);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, AssistantProbe::colorReceivedChat);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, AssistantProbe::colorHostedChat);
     }
 
     private void registerKeys(RegisterKeyMappingsEvent event) {
@@ -70,17 +74,24 @@ public final class AssistantProbe {
         }
         if (!noticeShown && !runtime.startupNotice().isEmpty() && minecraft.gui != null) {
             noticeShown = true;
-            minecraft.gui.getChat().addMessage(Component.literal("[DS] " + runtime.startupNotice()));
+            minecraft.gui.getChat().addMessage(Component.literal("[AI] " + runtime.startupNotice()));
         }
     }
 
-    private static void colorReply(ClientChatReceivedEvent.Player event) {
-        event.setMessage(replyDisplay(event.getPlayerChatMessage().signedContent(), event.getMessage()));
+    private static void colorReceivedChat(ClientChatReceivedEvent.Player event) {
+        event.setMessage(chatDisplay(event.getPlayerChatMessage().signedContent(), event.getMessage()));
     }
 
-    static Component replyDisplay(String signedContent, Component displayedMessage) {
-        if (REPLY_PREFIX.matcher(signedContent).lookingAt()) {
+    private static void colorHostedChat(ServerChatEvent event) {
+        event.setMessage(chatDisplay(event.getRawText(), event.getMessage()));
+    }
+
+    static Component chatDisplay(String text, Component displayedMessage) {
+        if (REPLY_PREFIX.matcher(text).lookingAt()) {
             return displayedMessage.copy().withStyle(style -> style.withColor(REPLY_BLUE));
+        }
+        if (QUESTION_PREFIX.matcher(text).lookingAt()) {
+            return displayedMessage.copy().withStyle(style -> style.withColor(QUESTION_GOLD));
         }
         return displayedMessage;
     }
@@ -94,7 +105,7 @@ public final class AssistantProbe {
     }
 
     private void onClone(ClientPlayerNetworkEvent.Clone event) {
-        runtime.resetSession();
+        runtime.onPlayerReplaced();
     }
 
     private void onRecipesUpdated(RecipesUpdatedEvent event) {

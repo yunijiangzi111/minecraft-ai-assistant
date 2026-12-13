@@ -98,6 +98,9 @@ public record AssistantSettings(String endpoint, String model, String credential
         if (text.chars().anyMatch(Character::isISOControl)) {
             return "模型 ID 不能包含控制字符";
         }
+        if (text.chars().anyMatch(Character::isWhitespace) || Redactor.hasSensitive(text, null)) {
+            return "请填写模型 ID，不能包含空格或密钥";
+        }
         return null;
     }
 

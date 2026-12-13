@@ -43,27 +43,35 @@ public final class ChatToolbar {
         int y = Math.max(2, input.getY() - BUTTON_HEIGHT - 4);
         var engine = runtime.engine();
         var searchFlow = runtime.searchFlow();
-        Button share = Button.builder(shareLabel(engine.publicAnswers()), button -> {
+        Button share = chatButton(x, y, SHARE_WIDTH, shareLabel(engine.publicAnswers()), button -> {
             boolean enabled = !engine.publicAnswers();
-            engine.setPublicAnswers(enabled);
-            if (!enabled) {
-                searchFlow.stopSharing();
-            }
+            runtime.setPublicAnswers(enabled);
             button.setMessage(shareLabel(enabled));
             restoreInputFocus(chat, input);
-        }).bounds(x, y, SHARE_WIDTH, BUTTON_HEIGHT)
-          .tooltip(Tooltip.create(Component.literal(
-                  "开启后，联机玩家能看到问题和回答。关闭时只在本机显示，模型问答仍向模型服务发送问题。")))
-          .build();
+        });
+        share.setTooltip(Tooltip.create(Component.literal(
+                "开启后走游戏的普通聊天，其他玩家无需安装 AI 助手。每次重新联机时默认关闭。")));
         int searchX = x + SHARE_WIDTH + GAP;
-        Button search = new Button(searchX, y, SEARCH_WIDTH, BUTTON_HEIGHT, searchLabel(searchFlow.enabled()),
+        Button search = chatButton(searchX, y, SEARCH_WIDTH, searchLabel(searchFlow.enabled()),
                 button -> {
                     boolean enabled = !searchFlow.enabled();
                     searchFlow.setEnabled(enabled);
                     button.setMessage(searchLabel(enabled));
                     restoreInputFocus(chat, input);
-                }, narration -> narration.get()) {
-            // 聊天框的 Tab 和回车留给补全与提交。
+                });
+        search.setTooltip(Tooltip.create(Component.literal(
+                "开启后，下一条 /ai 或 /ds 提问将交给 DeepSeek 搜索，所选模型总结，提交后自动关闭。")));
+        Button settings = chatButton(searchX + SEARCH_WIDTH + GAP, y, SETTINGS_WIDTH,
+                Component.literal("设置"), button -> Minecraft.getInstance().setScreen(new SettingsScreen(runtime)));
+        settings.setTooltip(Tooltip.create(Component.literal("打开本机设置（F8）")));
+        event.addListener(share);
+        event.addListener(search);
+        event.addListener(settings);
+    }
+
+    private static Button chatButton(int x, int y, int width, Component label, Button.OnPress onPress) {
+        return new Button(x, y, width, BUTTON_HEIGHT, label, onPress, narration -> narration.get()) {
+            // 方向键、Tab 和回车留给聊天历史、补全与提交。
             @Override
             public ComponentPath nextFocusPath(FocusNavigationEvent event) {
                 return null;
@@ -74,16 +82,6 @@ public final class ChatToolbar {
                 return false;
             }
         };
-        search.setTooltip(Tooltip.create(Component.literal(
-                "开启后，下一条 /ds 提问会向 DeepSeek 发送一次搜索词，提交后自动关闭。")));
-        Button settings = Button.builder(Component.literal("设置"), button ->
-                Minecraft.getInstance().setScreen(new SettingsScreen(runtime)))
-                .bounds(searchX + SEARCH_WIDTH + GAP, y, SETTINGS_WIDTH, BUTTON_HEIGHT)
-                .tooltip(Tooltip.create(Component.literal("打开本机设置（F8）")))
-                .build();
-        event.addListener(share);
-        event.addListener(search);
-        event.addListener(settings);
     }
 
     private static Component shareLabel(boolean enabled) {

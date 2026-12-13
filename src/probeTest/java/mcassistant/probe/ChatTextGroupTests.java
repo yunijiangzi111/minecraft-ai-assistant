@@ -36,5 +36,21 @@ public final class ChatTextGroupTests {
         }
         checks.isTrue(safe.size() >= 2, "长文本应分块");
         checks.equal(0, ChatText.chunks("   ").size(), "全空白应返回空列表");
+
+        String reply = ChatText.plainReply("### 对门\r\n\r\n主世界 **X、Z 除以 8**。\n"
+                + "- 在 `X/8, Z/8` 建门\n2. 进出各测一次\n```text\n(100, 64, -150)\n```\n---");
+        checks.equal("对门\n主世界 X、Z 除以 8。\n• 在 X/8, Z/8 建门\n2. 进出各测一次\n(100, 64, -150)", reply,
+                "标题、步骤和示例保留断行，清掉 Markdown 标记");
+        checks.equal(List.of("[AI #7 回复] " + reply), ChatText.replyLines(7, reply, false),
+                "本机回复是带换行的一条聊天组件");
+        checks.equal(List.of("[AI #7 回复] 对门", "[AI #7] 主世界 X、Z 除以 8。", "[AI #7] • 在 X/8, Z/8 建门",
+                        "[AI #7] 2. 进出各测一次 (100, 64, -150)"), ChatText.replyLines(7, reply, true),
+                "公开回复保留主要段落，剩余内容合并到最后一条普通聊天消息");
+        List<String> longReply = ChatText.replyLines(7, "开头\n第二行\n第三行\n" + "🌍".repeat(200), true);
+        checks.equal(4, longReply.size(), "普通聊天最多公开四条回复");
+        checks.isTrue(longReply.getLast().endsWith("🌍…"), "超长公开回复截断时保留完整字符并标记");
+        checks.equal("模组 ID create:gear_box 与星号 3 * 4", ChatText.plainReply("模组 ID create:gear_box 与星号 3 * 4"),
+                "保留 ID 和算式中的符号");
+        checks.equal("文字 c", ChatText.plainReply("文字\u0001§c"), "清掉游戏格式符和控制符");
     }
 }

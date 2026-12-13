@@ -9,6 +9,7 @@ public enum ApiOutcome {
     SERVER_ERROR("SERVER_ERROR", "服务端异常"),
     HTTP_ERROR("HTTP_ERROR", "服务返回异常状态"),
     NETWORK("NETWORK", "网络连接失败"),
+    TOOL_UNAVAILABLE("TOOL_UNAVAILABLE", "当前接口未接受操作提案工具，可以手动输入游戏指令"),
     REDIRECT("REDIRECT", "服务端返回重定向，已拒绝跟随"),
     INVALID_RESPONSE("INVALID_RESPONSE", "响应格式无法识别"),
     UNSAFE_CONTENT("UNSAFE_CONTENT", "回答含敏感内容，已隐藏"),
