@@ -17,6 +17,8 @@ public final class Redactor {
             Pattern.compile("(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{8,}");
     private static final Pattern SK_LIKE_KEY =
             Pattern.compile("\\bsk-[A-Za-z0-9_-]{8,}");
+    private static final Pattern GOOGLE_KEY =
+            Pattern.compile("\\bAIza[A-Za-z0-9_-]{35}");
     private static final Pattern SENSITIVE_FIELD =
             Pattern.compile("(?i)\\b(api[_-]?key|apikey|secret|token|access_token|password|passwd|authorization)"
                     + "\\b\\s*[:=]\\s*\"?\\S{4,}");
@@ -39,6 +41,7 @@ public final class Redactor {
         return CREDENTIAL_URL.matcher(text).find()
                 || BEARER.matcher(text).find()
                 || SK_LIKE_KEY.matcher(text).find()
+                || GOOGLE_KEY.matcher(text).find()
                 || SENSITIVE_FIELD.matcher(text).find()
                 || KEY_QUERY_PARAM.matcher(text).find();
     }
@@ -74,6 +77,7 @@ public final class Redactor {
         }
         out = replaceAll(out, CREDENTIAL_URL, "[已隐藏链接凭据]");
         out = replaceAll(out, BEARER, "Bearer " + HIDDEN);
+        out = replaceAll(out, GOOGLE_KEY, HIDDEN_KEY);
         out = replaceAll(out, SK_LIKE_KEY, "sk-" + HIDDEN);
         out = KEY_QUERY_PARAM.matcher(out)
                 .replaceAll(m -> Matcher.quoteReplacement(m.group(1) + m.group(2) + "=" + HIDDEN));

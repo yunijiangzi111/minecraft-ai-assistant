@@ -476,6 +476,10 @@ public final class QueryEngine {
         }
     }
 
+    public String status(boolean english) {
+        return english ? "Model requests: " + requests + (inFlight ? " (in progress)" : "") : status();
+    }
+
     public String status() {
         String state = inFlight ? "（请求进行中）" : "";
         return "本次连接实际启动的请求次数：" + requests + state;

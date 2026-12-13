@@ -1,5 +1,6 @@
 package mcassistant.ui;
 
+import static mcassistant.ui.UiText.tr;
 import mcassistant.probe.AssistantRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ComponentPath;
@@ -50,7 +51,7 @@ public final class ChatToolbar {
             restoreInputFocus(chat, input);
         });
         share.setTooltip(Tooltip.create(Component.literal(
-                "开启后走游戏的普通聊天，其他玩家无需安装 AI 助手。每次重新联机时默认关闭。")));
+                tr("开启后走游戏的普通聊天，其他玩家无需安装 AI 助手。每次重新联机时默认关闭。", "Share questions and replies in game chat. Turns off when you reconnect."))));
         int searchX = x + SHARE_WIDTH + GAP;
         Button search = chatButton(searchX, y, SEARCH_WIDTH, searchLabel(searchFlow.enabled()),
                 button -> {
@@ -60,10 +61,10 @@ public final class ChatToolbar {
                     restoreInputFocus(chat, input);
                 });
         search.setTooltip(Tooltip.create(Component.literal(
-                "开启后，下一条 /ai 或 /ds 提问将交给 DeepSeek 搜索，所选模型总结，提交后自动关闭。")));
+                tr("开启后，下一条 /ai 或 /ds 提问将交给 DeepSeek 搜索，所选模型总结，提交后自动关闭。", "Send the next question to DeepSeek Search. The active model can summarize the results."))));
         Button settings = chatButton(searchX + SEARCH_WIDTH + GAP, y, SETTINGS_WIDTH,
-                Component.literal("设置"), button -> Minecraft.getInstance().setScreen(new SettingsScreen(runtime)));
-        settings.setTooltip(Tooltip.create(Component.literal("打开本机设置（F8）")));
+                Component.literal(tr("设置", "Settings")), button -> Minecraft.getInstance().setScreen(new SettingsScreen(runtime)));
+        settings.setTooltip(Tooltip.create(Component.literal(tr("打开本机设置（F8）", "Open settings (F8)"))));
         event.addListener(share);
         event.addListener(search);
         event.addListener(settings);
@@ -85,11 +86,11 @@ public final class ChatToolbar {
     }
 
     private static Component shareLabel(boolean enabled) {
-        return Component.literal(enabled ? "公开问答：开" : "公开问答：关");
+        return Component.literal(enabled ? tr("公开问答：开", "Public: on") : tr("公开问答：关", "Public: off"));
     }
 
     private static Component searchLabel(boolean enabled) {
-        return Component.literal(enabled ? "联网搜索：开" : "联网搜索：关");
+        return Component.literal(enabled ? tr("联网搜索：开", "Search: on") : tr("联网搜索：关", "Search: off"));
     }
 
     private static void restoreInputFocus(ChatScreen chat, EditBox input) {

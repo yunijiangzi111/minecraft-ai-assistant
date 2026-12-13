@@ -1,5 +1,12 @@
 # 更新日志
 
+## [0.6.0](https://github.com/yunijiangzi111/minecraft-ai-assistant/compare/v0.5.0...v0.6.0) · 2026-12-13
+
+- 新增小米 MiMo、MiniMax、豆包、智谱 GLM、OpenAI GPT、Google Gemini、Anthropic Claude 和 Mistral AI。MiniMax 中国站和国际站分别绑定，豆包可填写方舟接入点 ID。
+- F8 使用两列服务商列表。原有配置继续生效，保存后才更换模型。MiniMax 分离思考内容，Claude 使用兼容接口。
+- 非中文环境提供英文设置、聊天工具栏、主要命令帮助和 [英文说明](README.en.md)。部分本地指令和提示仍为中文。
+- 扩展 Google API Key 格式识别。各服务商真实 API 调用、多人和完整整合包尚未验证。
+
 ## [0.5.0](https://github.com/yunijiangzi111/minecraft-ai-assistant/compare/v0.3.3...v0.5.0) · 2026-12-13
 
 本次汇总自 0.3.3 以来的本地更新。

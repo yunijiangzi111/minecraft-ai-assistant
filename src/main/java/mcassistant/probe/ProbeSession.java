@@ -3,6 +3,7 @@ package mcassistant.probe;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import mcassistant.core.QueryEngine;
+import mcassistant.ui.UiText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -24,6 +25,15 @@ public final class ProbeSession {
     private void register(CommandDispatcher<CommandSourceStack> dispatcher, String name) {
         dispatcher.register(Commands.literal(name)
                 .executes(context -> {
+                    if (UiText.english()) {
+                        local(runtime.modelStatus());
+                        local("F8: choose a provider and enter your API key.");
+                        local("/ai <question> or /ds <question> — replies are private by default.");
+                        local("/ai status — show active model and request counts.");
+                        local("/ai cancel — dismiss an action and turn off web search.");
+                        local("Search sends the next query to DeepSeek Search.");
+                        return 1;
+                    }
                     local(runtime.modelStatus() + "，/ds 与 /ai 使用同一配置");
                     local("/ai <问题>  回车直接提交，聊天框上的「公开问答」决定显示范围");
                     local("/ai 配方 <物品名或 ID>  关闭「联网搜索」时查询已同步配方");
@@ -39,8 +49,8 @@ public final class ProbeSession {
                 })
                 .then(Commands.literal("status").executes(context -> {
                     local(runtime.modelStatus());
-                    local(runtime.engine().status());
-                    local(runtime.searchFlow().status());
+                    local(runtime.engine().status(UiText.english()));
+                    local(runtime.searchFlow().status(UiText.english()));
                     return 1;
                 }))
                 .then(Commands.literal("send").executes(context -> {
@@ -68,7 +78,7 @@ public final class ProbeSession {
                         .executes(context -> {
                             runtime.engine().cancel();
                             runtime.searchFlow().invalidate();
-                            local("[AI] 已取消待确认操作并关闭联网搜索");
+                            local(UiText.tr("[AI] 已取消待确认操作并关闭联网搜索", "[AI] Pending action and web search cancelled."));
                             return 1;
                         }))
                 .then(Commands.literal("search")

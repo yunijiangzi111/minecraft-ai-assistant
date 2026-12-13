@@ -8,16 +8,25 @@ import java.util.HashSet;
 
 public final class ProviderTests {
     public static void run(Checks checks) {
+        String example = "AIza" + "x".repeat(35);
+        checks.isTrue(AssistantSettings.modelError(example) != null, "拒绝把 Google Key 写成模型名");
+        checks.notContains(Redactor.scrub(example, null), example, "隐藏 Google Key");
         var targets = new HashSet<String>();
         var game = Path.of("test-instance");
         targets.add(CredentialManager.targetFor(game, SearchApiClient.ENDPOINT));
         for (ModelProvider p : ModelProvider.values()) {
             if (p == ModelProvider.CUSTOM) continue;
+            checks.isTrue(p.endpoint.endsWith("/chat/completions"), "完整对话路径");
+            checks.isTrue(p.displayName(true).chars().allMatch(ch -> ch < 128), "英文名称");
             checks.equal(p, ModelProvider.of(p.endpoint), "按完整地址识别服务");
             checks.isTrue(p.defaults().isConfigured(), "默认配置可用 " + p);
             checks.isTrue(targets.add(CredentialManager.targetFor(game, p.endpoint)), "隔离搜索与各服务凭据");
             for (String id : p.models) {
                 var body = JsonParser.parseString(ChatApiClient.requestBody(p.endpoint, id, "问题", "", null)).getAsJsonObject();
+                boolean miniMax = p == ModelProvider.MINIMAX_GLOBAL || p == ModelProvider.MINIMAX_CN;
+                checks.equal(miniMax, body.has("reasoning_split"), "仅 MiniMax 分离思考内容");
+                checks.equal(id.equals("MiniMax-M3.1-Flash"), body.has("reasoning_effort"), "限定思考参数");
+                checks.equal(p == ModelProvider.CLAUDE, body.has("max_tokens"), "Claude 输出限制");
                 checks.equal(id, body.get("model").getAsString(), "传递预设 ID");
                 checks.equal(id.equals("kimi-k2.6"), body.has("thinking"), "仅 K2.6 添加非思考参数");
             }

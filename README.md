@@ -1,16 +1,18 @@
 # Minecraft 游戏内 AI 助手
 
+[English setup guide](README.en.md)
+
 在聊天框输入 `/ai 手上是什么` 或 `/ai 工作台怎么合成`，无需联网即可查询本地物品和配方。按 **F8** 配置模型后，还可以提问、搜索和预览游戏指令。旧命令 `/ds` 与 `/ai` 共用当前模型，切换前可用 `/ai status` 查看。内置 ChatCmd 的 `#` 中文指令入口。
 
-当前版本 **0.5.0**，支持 Minecraft **1.21.1**、NeoForge **21.1.248 至 21.2 之前**，使用 Java **21**。模组装在客户端即可。
+当前版本 **0.6.0**，支持 Minecraft **1.21.1**、NeoForge **21.1.248 至 21.2 之前**，使用 Java **21**。模组装在客户端即可。
 
 [查看更新日志](CHANGELOG.md)
 
 ## 安装
 
-1. 关闭游戏，把 `mc-assistant-probe-0.5.0-mc1.21.1-neoforge.jar` 放进当前游戏实例的 `mods` 文件夹。构建方式见下文。
+1. 关闭游戏，把 `mc-assistant-probe-0.6.0-mc1.21.1-neoforge.jar` 放进当前游戏实例的 `mods` 文件夹。构建方式见下文。
 2. 从旧版升级时，移出旧的助手 JAR，只留一个版本。独立版 ChatCmd 可以同装，助手会自动停用内置的 `#` 解析。
-3. 在世界中按 **F8**，选择服务商和模型，输入自己的 API Key，点击「保存并使用」。也可以直接改模型 ID。切页只浏览配置，未保存的密钥会清空。
+3. 在世界中按 **F8**，点击顶部的「服务商」按钮，在两列列表中选择服务商和模型，输入自己的 API Key，点击「保存并使用」。也可以直接改模型 ID。切页只浏览配置，未保存的密钥会清空。
 4. 输入 `/ai status` 查看当前服务与模型。升级后保留原有 DeepSeek 配置，不再注册 `/gpt`，不依赖本机 CLI 或订阅登录。
 
 ## 模型和费用
@@ -20,9 +22,19 @@
 | DeepSeek | `deepseek-flash`、`deepseek-v4-pro` | [DeepSeek API](https://api-docs.deepseek.com/) |
 | Kimi | `kimi-k2.6`、`kimi-k3`、`kimi-k3.1-pro` | [月之暗面中国站](https://platform.kimi.com/docs/api/chat) |
 | 通义千问 | `qwen-flash`、`qwen-plus`、`qwen-max` | [阿里云百炼北京地域](https://help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions/) |
+| 小米 MiMo | `mimo-v2.6-flash`、`mimo-v2.6-pro` | [小米开放平台](https://mimo.mi.com/docs/en-US/api/chat/openai-api-post) |
+| MiniMax | `MiniMax-M3.1-Flash`、`MiniMax-M3` | [中国站](https://platform.minimaxi.com/docs/api-reference/text-openai-api) 和 [国际站](https://platform.minimax.io/docs/api-reference/text-openai-api) 分开保存 |
+| 豆包 | `doubao-seed-2-1-lite-260915`、`doubao-seed-2-1-pro-260915` | [火山方舟北京](https://docs.volcengine.com/docs/ark/text-generation?lang=zh)，也可填自己的 `ep-…` |
+| 智谱 GLM | `glm-4.7-flash`、`glm-5.2` | [智谱开放平台](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction) |
+| OpenAI GPT | `gpt-5.4-mini`、`gpt-5.4-nano`、`gpt-5.4` | [OpenAI API](https://developers.openai.com/api/docs/models/gpt-5.4-mini) |
+| Google Gemini | `gemini-3.5-flash-lite`、`gemini-3.5-flash` | [Gemini API 兼容接口](https://ai.google.dev/gemini-api/docs/openai) |
+| Anthropic Claude | `claude-haiku-4-5`、`claude-sonnet-4-6` | [Anthropic 兼容接口](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk)，每次最多输出 1024 tokens |
+| Mistral AI | `mistral-small-latest`、`mistral-large-latest` | [Mistral API](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key) |
 | 自定义 | 由玩家填写 | 支持 Bearer 认证和非流式 Chat Completions 的完整 HTTPS 地址，例如 `https://example.org/v1/chat/completions` |
 
-预设仅提供地址和模型名。请按服务商控制台实际开放的模型和地域选择，百炼专属域名和其他地域请用自定义。玩家自行承担 API 费用。工具调用、一次格式纠正或不支持工具时改用普通问答都可能增加请求次数。模组不会自动切到其他服务商。
+以上 11 家服务商都需要独立的 API 凭据。GPT 使用 OpenAI API，不读取 ChatGPT 订阅或 Codex 登录。非中文游戏环境中设置页、聊天工具栏和主要命令帮助采用英文，部分游戏内提示和本地指令仍为中文。
+
+请按服务商控制台实际开放的模型和地域选择，百炼专属域名和其他地域请用自定义。玩家自行承担 API 费用。工具调用、一次格式纠正或不支持工具时改用普通问答都可能增加请求次数。模组不会自动切到其他服务商。
 
 普通问答可能发送本次问题、匹配的物品与配方、模组版本、可用命令名及所选命令语法。仅本机显示也会调用所选模型。切换配置会关闭公开问答并撤销待确认提案，已发出的请求仍可能计费。联网搜索另需在「搜索」页配置 DeepSeek Search Key，启用后搜索词发往 DeepSeek，结果交由当前模型总结。
 

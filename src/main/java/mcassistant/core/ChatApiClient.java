@@ -153,6 +153,12 @@ public final class ChatApiClient implements ChatClient {
             thinking.addProperty("type", "disabled");
             body.add("thinking", thinking);
         }
+        ModelProvider provider = ModelProvider.of(endpoint);
+        if (provider == ModelProvider.MINIMAX_CN || provider == ModelProvider.MINIMAX_GLOBAL) {
+            body.addProperty("reasoning_split", true);
+            if ("MiniMax-M3.1-Flash".equals(model.strip())) body.addProperty("reasoning_effort", "low");
+        }
+        if (provider == ModelProvider.CLAUDE) body.addProperty("max_tokens", 1024);
         if (tool != null) {
             JsonArray tools = new JsonArray();
             tools.add(LEVEL_TOOL.equals(tool) ? levelTool() : commandTool(tool));

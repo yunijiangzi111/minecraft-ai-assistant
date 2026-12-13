@@ -1,5 +1,6 @@
 package mcassistant.probe;
 
+import mcassistant.ui.UiText;
 import mcassistant.chatcmd.ChatCmdBridge;
 import mcassistant.core.AssistantSettings;
 import mcassistant.core.ModelProvider;
@@ -88,10 +89,10 @@ public final class AssistantRuntime {
 
     public String modelStatus() {
         if (!settings.isConfigured() || Redactor.hasSensitive(settings.model(), currentKey(), searchKey())) {
-            return "[AI] 尚未配置有效模型，按 F8 设置";
+            return UiText.tr("[AI] 尚未配置有效模型，按 F8 设置", "[AI] Press F8 to configure a model.");
         }
-        return "[AI] " + ModelProvider.of(settings.endpoint()).label + " · " + settings.model()
-                + (hasBoundKey() ? "" : "（未绑定 Key）");
+        return "[AI] " + ModelProvider.of(settings.endpoint()).displayName(UiText.english()) + " · " + settings.model()
+                + (hasBoundKey() ? "" : UiText.tr("（未绑定 Key）", " (no key)"));
     }
 
     private SettingsStore profile(ModelProvider provider) {
@@ -431,8 +432,8 @@ public final class AssistantRuntime {
         if (!enabled) {
             searchFlow().stopSharing();
         }
-        localLine(enabled ? "[AI] 公开问答已开启。新问题和回复会发到当前游戏的普通聊天。"
-                : "[AI] 公开问答已关闭。未发出的问答只在本机显示。");
+        localLine(enabled ? UiText.tr("[AI] 公开问答已开启。新问题和回复会发到当前游戏的普通聊天。", "[AI] Public chat enabled. Questions and replies will be shared.")
+                : UiText.tr("[AI] 公开问答已关闭。未发出的问答只在本机显示。", "[AI] Public chat off. Unsent replies stay private."));
     }
 
     public void shutdown() {
@@ -440,6 +441,16 @@ public final class AssistantRuntime {
     }
 
     private void localLine(String line) {
+        if (UiText.english()) {
+            line = switch (line) {
+                case "[AI] 尚未完成配置，请按 F8 打开设置" -> "[AI] Press F8 to set up a model.";
+                case "[AI] 本机没有可用的 API Key，请按 F8 打开设置重新保存" -> "[AI] Press F8 to enter your API key.";
+                case "[AI] 上一个请求仍在进行，请稍后再试" -> "[AI] A request is still in progress.";
+                case "[AI] 当前模型接口未接受指令工具，本次按普通问答处理。" ->
+                        "[AI] Tools unavailable. Retrying as a plain chat request.";
+                default -> line;
+            };
+        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.gui == null) {
             return;
@@ -455,8 +466,8 @@ public final class AssistantRuntime {
         boolean travel = command.equals("传送到最近的要塞内部");
         String detail = travel || command.startsWith("/") ? command : "/" + command;
         Component controls = Component.literal("[AI] " + detail + "  ")
-                .append(confirmationButton(travel ? "[确认传送]" : "[确认执行]", ChatFormatting.GREEN,
-                        "/ai apply " + token, "点击确认：" + detail));
+                .append(confirmationButton(travel ? UiText.tr("[确认传送]", "[Teleport]") : UiText.tr("[确认执行]", "[Confirm]"), ChatFormatting.GREEN,
+                        "/ai apply " + token, UiText.tr("点击确认：", "Confirm ") + detail));
         minecraft.gui.getChat().addMessage(controls);
     }
 

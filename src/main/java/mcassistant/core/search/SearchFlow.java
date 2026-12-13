@@ -250,6 +250,11 @@ public final class SearchFlow {
         return builder.toString();
     }
 
+    public String status(boolean english) {
+        return english ? "Searches: " + searches + ", summaries: " + summaries
+                + (inFlight ? " (in progress)" : "") + (enabled ? " (next search enabled)" : "") : status();
+    }
+
     public String status() {
         StringBuilder builder = new StringBuilder();
         builder.append("本次连接：搜索请求 ").append(searches).append(" 次，模型总结 ").append(summaries).append(" 次");
