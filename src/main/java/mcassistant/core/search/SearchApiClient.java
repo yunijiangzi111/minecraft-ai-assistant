@@ -1,5 +1,6 @@
 package mcassistant.core.search;
 
+import mcassistant.core.BoundedHttp;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -27,7 +28,6 @@ public final class SearchApiClient implements SearchClient {
     public static final String ENDPOINT = "https://api.deepseek.com/v1/tools/search";
     public static final int COUNT = 5;
     public static final int MAX_QUERY_CHARS = 128;
-    private static final int MAX_RESPONSE_BYTES = 1 << 20;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
 
@@ -74,7 +74,9 @@ public final class SearchApiClient implements SearchClient {
         }
         HttpResponse<String> response;
         try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            response = BoundedHttp.send(http, request);
+        } catch (BoundedHttp.TooLarge e) {
+            return SearchResult.failure(SearchStatus.RESPONSE_TOO_LARGE);
         } catch (HttpTimeoutException e) {
             return SearchResult.failure(SearchStatus.TIMEOUT);
         } catch (IOException e) {
@@ -88,9 +90,6 @@ public final class SearchApiClient implements SearchClient {
             return SearchResult.failure(SearchStatus.REDIRECT);
         }
         String body = response.body() == null ? "" : response.body();
-        if (body.length() > MAX_RESPONSE_BYTES) {
-            return SearchResult.failure(SearchStatus.INVALID_RESPONSE);
-        }
         if (status == 401 || status == 403) {
             return SearchResult.failure(SearchStatus.AUTH);
         }

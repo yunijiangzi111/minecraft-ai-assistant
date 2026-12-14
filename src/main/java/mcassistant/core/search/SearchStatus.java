@@ -10,6 +10,7 @@ public enum SearchStatus {
     EMPTY("没有找到相关结果", "No relevant results"),
     NOT_CONFIGURED("尚未配置搜索 Key", "No search key configured"),
     INVALID_QUERY("搜索词不合法", "Invalid search query"),
+    RESPONSE_TOO_LARGE("搜索响应超过 1 MiB，已停止接收", "Search response exceeds 1 MiB"),
     TIMEOUT("搜索超时", "Search timed out"),
     AUTH("搜索 Key 无效或已过期", "Search key invalid or expired"),
     BALANCE("搜索账户余额不足", "Insufficient search balance"),

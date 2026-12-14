@@ -91,6 +91,16 @@ public final class SettingsGroupTests {
                     checks.isTrue(Files.notExists(file.resolveSibling(SettingsStore.FILE_NAME + ".tmp")),
                             "拒绝保存后不应创建临时配置");
                 }
+                for (AssistantSettings invalid : new AssistantSettings[]{
+                        AssistantSettings.of(base, "sk-syntheticFixture01"),
+                        AssistantSettings.of(base, "test-model").withCredentialTarget("raw-credential")}) {
+                    try {
+                        store.save(invalid);
+                        checks.isTrue(false, "Do not write secret-shaped model IDs or arbitrary credential targets");
+                    } catch (IOException expected) {
+                        checks.isTrue(Files.notExists(file), "Reject unsafe fields before writing");
+                    }
+                }
                 JsonObject legacy = new JsonObject();
                 legacy.addProperty("endpoint", unsafe);
                 legacy.addProperty("model", "test-model");

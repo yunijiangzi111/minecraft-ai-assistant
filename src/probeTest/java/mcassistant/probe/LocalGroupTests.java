@@ -259,11 +259,15 @@ public final class LocalGroupTests {
         engine.submit("手上是什么");
         checks.contains(sandbox.localText(), "[AI #1 本地] 主手物品", "回车后立即显示本地回答");
         checks.isTrue(sandbox.publicLines.isEmpty(), "关闭公开时只显示在本机");
+        checks.contains(sandbox.local.getFirst(), "仅本机", "明确标记未发送的查询");
+        checks.contains(sandbox.local.getLast(), "）\n数量：3", "本机保留各数据行");
 
         engine.setPublicAnswers(true);
         engine.submit("手上是什么");
         checks.equal("[AI #2 提问] 手上是什么", sandbox.publicLines.get(0), "打开公开后显示问题");
         checks.contains(sandbox.publicLines.get(1), "[AI #2 本地] 主手物品", "打开公开后显示本地答案");
+        checks.contains(sandbox.publicLines.get(1), "）；数量：3", "公开消息保持单行");
+        checks.equal(2, sandbox.publicLines.size(), "公开发送不因本机分行增加条数");
         checks.equal("本次连接实际启动的请求次数：0", engine.status(), "本地回答不计请求");
         checks.isTrue(sandbox.modelQuestions.isEmpty(), "本地回答不应调用模型");
 
@@ -327,6 +331,8 @@ public final class LocalGroupTests {
     private static void presetFlowChecks(Checks checks, Path dir) {
         Sandbox sandbox = new Sandbox();
         QueryEngine engine = sandbox.engine(dir.resolve("preset.log"));
+        boolean[] allowed = {true};
+        engine.setProposalChecks(() -> "world", command -> allowed[0]);
         List<String> controls = new ArrayList<>();
         engine.setConfirmationControls((token, command) -> controls.add(command));
 
@@ -347,6 +353,17 @@ public final class LocalGroupTests {
         engine.apply();
         checks.contains(sandbox.localText(), "没有待执行的本地预设", "同一预设不能重复执行");
         checks.equal(1, sandbox.executed.size(), "重复 apply 不应再次执行");
+
+        engine.submit("把天气改成晴天");
+        checks.equal(2, controls.size(), "Allowed weather preset has confirmation");
+        allowed[0] = false;
+        engine.apply();
+        checks.equal(1, sandbox.executed.size(), "Lost permission between preview and confirmation");
+        engine.submit("把时间改成白天");
+        checks.equal(2, controls.size(), "Do not offer a button for a forbidden preset");
+        allowed[0] = true;
+        engine.apply();
+        checks.equal(1, sandbox.executed.size(), "Restoring permission must not revive a denied preset");
 
         Sandbox localFirst = new Sandbox();
         localFirst.provider = question -> LocalAnswer.of(List.of("主手物品：时钟"));

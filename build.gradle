@@ -2,7 +2,7 @@ import groovy.json.JsonSlurper
 
 plugins { id 'java' }
 
-version = '0.7.0'
+version = '0.7.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
@@ -28,6 +28,41 @@ tasks.register('probeTest', JavaExec) {
     dependsOn probeTestClasses
     classpath = sourceSets.probeTest.runtimeClasspath
     mainClass = 'mcassistant.probe.ProbeTest'
+    systemProperty 'mcassistant.fullTimeouts', providers.gradleProperty('fullTimeouts').getOrElse('false')
 }
 check.dependsOn probeTest
 jar.archiveFileName = "mc-assistant-probe-${version}-mc1.21.1-neoforge.jar"
+
+// Validate the actual archive, including resources that compilation does not inspect.
+def releaseJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def upstreamLicense = layout.projectDirectory.file('licenses/ChatCmd-LICENSE-MIT.txt')
+def releaseVersion = version.toString()
+tasks.register('verifyReleaseJar') {
+    dependsOn tasks.named('jar')
+    inputs.file(releaseJar)
+    inputs.file(upstreamLicense)
+    inputs.property('releaseVersion', releaseVersion)
+    doLast {
+        new java.util.zip.ZipFile(releaseJar.get().asFile).withCloseable { zip ->
+            def names = zip.entries().toList().findAll { !it.directory }*.name
+            def resources = [
+                'META-INF/MANIFEST.MF', 'META-INF/ChatCmd-NOTICE.txt',
+                'META-INF/licenses/ChatCmd-LICENSE-MIT.txt', 'META-INF/neoforge.mods.toml',
+                'assets/mcassistant_probe/lang/zh_cn.json', 'assets/mcassistant_probe/lang/en_us.json'
+            ]
+            assert names.toSet().size() == names.size() : 'Duplicate JAR entry'
+            assert names.containsAll(resources + ['mcassistant/probe/AssistantProbe.class'])
+            def unexpected = names.findAll { !(it in resources || it ==~ /mcassistant\/[\w$\/]+\.class/) }
+            assert unexpected.empty : "Unexpected release files: $unexpected"
+            def readEntry = { name -> zip.getInputStream(zip.getEntry(name)).getText('UTF-8').normalize() }
+            def metadataText = readEntry('META-INF/neoforge.mods.toml')
+            assert metadataText.readLines().contains('version="' + releaseVersion + '"')
+            assert metadataText.readLines().contains('modId="mcassistant_probe"')
+            assert metadataText.readLines().contains('license="All Rights Reserved"')
+            assert readEntry('META-INF/ChatCmd-NOTICE.txt').contains('ChatCmd')
+            assert readEntry('META-INF/licenses/ChatCmd-LICENSE-MIT.txt') == upstreamLicense.asFile.getText('UTF-8').normalize()
+            logger.lifecycle("Verified $releaseVersion release JAR (" + names.size() + " files)")
+        }
+    }
+}
+check.dependsOn tasks.named('verifyReleaseJar')

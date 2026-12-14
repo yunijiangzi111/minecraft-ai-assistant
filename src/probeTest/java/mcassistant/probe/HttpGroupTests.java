@@ -42,6 +42,8 @@ public final class HttpGroupTests {
             respond(exchange, 200, "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"模型回答\"}}]}");
         });
         server.createContext("/auth", exchange -> respond(exchange, 401, "{\"error\":\"invalid key\"}"));
+        server.createContext("/limited", exchange -> respond(exchange, 429, "{}"));
+        server.createContext("/forbidden", exchange -> respond(exchange, 403, "{}"));
         server.createContext("/redirect", exchange -> {
             redirectHits.incrementAndGet();
             exchange.getResponseHeaders().add("Location", "/ok");
@@ -101,6 +103,10 @@ public final class HttpGroupTests {
 
             checks.equal(ApiOutcome.AUTH, client.ask(base + "/auth", "test-model", KEY, "测试").outcome(),
                     "401 应映射为认证失败");
+            checks.equal(ApiOutcome.AUTH, client.ask(base + "/forbidden", "test-model", KEY, "test").outcome(),
+                    "403 authentication failed");
+            checks.equal(ApiOutcome.RATE_LIMIT, client.plan(base + "/limited", "test-model", KEY, "test", "time", false).outcome(),
+                    "429 during planning must not trigger tool fallback");
             int okBefore = okHits.get();
             checks.equal(ApiOutcome.REDIRECT, client.ask(base + "/redirect", "test-model", KEY, "测试").outcome(),
                     "3xx 应映射为重定向");

@@ -22,7 +22,7 @@ import java.time.Duration;
  * 问答、命令语法查询和操作预览使用独立的请求模式。
  */
 public final class ChatApiClient implements ChatClient {
-    public static final int MAX_RESPONSE_BYTES = 1 << 20;
+    public static final int MAX_RESPONSE_BYTES = BoundedHttp.MAX_BYTES;
     private static final String LEVEL_TOOL = "propose_self_level";
     private static final String LOOKUP = "inspect_game_command";
     private static final String PROPOSE = "preview_game_command";
@@ -90,7 +90,9 @@ public final class ChatApiClient implements ChatClient {
         }
         HttpResponse<String> response;
         try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            response = BoundedHttp.send(http, request);
+        } catch (BoundedHttp.TooLarge e) {
+            return ApiResult.failure(ApiOutcome.RESPONSE_TOO_LARGE);
         } catch (HttpTimeoutException e) {
             return ApiResult.failure(ApiOutcome.TIMEOUT);
         } catch (IOException e) {
@@ -104,9 +106,6 @@ public final class ChatApiClient implements ChatClient {
             return ApiResult.failure(ApiOutcome.REDIRECT);
         }
         String body = response.body() == null ? "" : response.body();
-        if (body.length() > MAX_RESPONSE_BYTES) {
-            return ApiResult.failure(ApiOutcome.INVALID_RESPONSE);
-        }
         if (status == 401 || status == 403) {
             return ApiResult.failure(ApiOutcome.AUTH);
         }

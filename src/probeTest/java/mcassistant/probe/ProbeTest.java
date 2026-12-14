@@ -21,6 +21,8 @@ public final class ProbeTest {
         ChatTextGroupTests.run(checks);
         QueryFlowGroupTests.run(checks);
         HttpGroupTests.run(checks);
+        ResponseLimitTests.run(checks);
+        RequestLifecycleTests.run(checks);
         LevelProposalGroupTests.run(checks);
         CredentialGroupTests.run(checks);
         LocalGroupTests.run(checks);

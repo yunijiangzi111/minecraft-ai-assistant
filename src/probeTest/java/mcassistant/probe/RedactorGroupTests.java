@@ -36,6 +36,21 @@ public final class RedactorGroupTests {
         checks.notContains(Redactor.scrub("https://api.example.com/x?token=abcdef", null), "abcdef",
                 "URL 查询串里的令牌应被遮盖");
 
+        for (String text : new String[]{
+                "{\"api_key\":\"privateValue\"}", "'password': 'long privateValue with spaces'",
+                "{\"accessToken\": \"long \\\"quoted\\\" privateValue\"}", "Authorization: Basic privateValue",
+                "client_secret=privateValue", "refresh-token:privateValue", "https://privateValue@example.org/a",
+                "https://example.org/?v=1&signature=privateValue", "https://example.org/#key=privateValue",
+                "https://example.org/?X-Amz-Signature=privateValue", "/login privateValue",
+                "/register privateValue privateValue", "run /changepassword old privateValue"}) {
+            checks.isTrue(Redactor.hasSensitive(text, null), "Reject credential-bearing text");
+            checks.notContains(Redactor.scrubForSharing(text, null, null), "privateValue", "Mask credentials before sharing");
+        }
+        for (String plain : new String[]{"how to login", "minecraft:clock", "recipe minecraft:chest",
+                "https://example.org/?api-version=1", "how do I use /login?", "a token of friendship"}) {
+            checks.isTrue(!Redactor.hasSensitive(plain, null), "Keep ordinary questions and item IDs");
+        }
+
         checks.isTrue(!Redactor.hasSensitive("今天天气怎么样", null), "普通问题不应被误判");
         checks.equal("今天天气怎么样", Redactor.scrub("今天天气怎么样", null), "普通文本不应被改动");
         checks.equal("The token is fine", Redactor.scrub("The token is fine", null),

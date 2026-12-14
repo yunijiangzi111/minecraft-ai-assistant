@@ -47,9 +47,13 @@ public record SearchHit(String title, String url, String snippet) {
 
     SearchHit forSharing(String modelKey, String searchKey) {
         String safeUrl = publicUrl();
-        if (!safeUrl.isEmpty() && (Redactor.hasSensitive(safeUrl, modelKey, searchKey)
-                || Redactor.hasSensitive(URI.create(safeUrl).getSchemeSpecificPart(), modelKey, searchKey))) {
-            safeUrl = "";
+        if (!safeUrl.isEmpty()) {
+            URI parsed = URI.create(safeUrl);
+            if (Redactor.hasSensitive(safeUrl, modelKey, searchKey)
+                    || Redactor.hasSensitive(parsed.getSchemeSpecificPart(), modelKey, searchKey)
+                    || (parsed.getFragment() != null && Redactor.hasSensitive("#" + parsed.getFragment(), modelKey, searchKey))) {
+                safeUrl = "";
+            }
         }
         String safeTitle = ChatText.flatten(Redactor.scrubForSharing(title, modelKey, searchKey));
         String safeSnippet = ChatText.flatten(Redactor.scrubForSharing(snippet, modelKey, searchKey));

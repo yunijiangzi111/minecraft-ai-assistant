@@ -31,26 +31,28 @@ public final class ProbeSession {
                         local(runtime.modelStatus());
                         local("F8: choose a provider and enter your API key.");
                         local("/ai <question> or /ds <question> — replies are private by default.");
+                        local("/ai local recipe crafting table — private lookup, no API or search.");
                         local("/ai held or /ai recipe held — inspect your main hand.");
                         local("/ai recipe crafting table — use an item name or ID.");
                         local("/ai set time to day or /ai run /time set day — confirm before execution.");
                         local("/ai clear night vision or /ai teleport me to the nearest stronghold");
                         local("/ai add 1 XP level — requests a model proposal.");
                         local("/ai status — show active model and request counts.");
-                        local("/ai cancel — dismiss an action and turn off web search.");
-                        local("Search sends the next query to DeepSeek Search.");
+                        local("/ai cancel — cancel requests, pending action and search.");
+                        local("Search sends the next regular question to DeepSeek Search.");
                         return 1;
                     }
                     local(runtime.modelStatus() + "，/ds 与 /ai 使用同一配置");
                     local("/ai <问题>  回车直接提交，聊天框上的「公开问答」决定显示范围");
                     local("/ai 执行 /time set day  预览原版命令，点击确认后提交");
+                    local("/ai local 配方 工作台  仅在本机查询，不联网、不公开");
                     local("/ai 配方 <物品名或 ID>  关闭「联网搜索」时查询已同步配方");
                     local("/ai 把我传送到要塞  房主点击确认后定位并传送");
                     local("/ai 让火不要再蔓延  描述目标，助手查询可用命令，点击确认后提交");
                     local("/ai 给我加1级经验等级  提案显示后可点击确认执行");
-                    local("打开「联网搜索」后，下一条 /ai 提问会使用一次搜索，提交后自动关闭");
+                    local("打开「联网搜索」后，下次普通提问会搜索一次。搜索与总结可能分别计费。");
                     local("/ai search <关键词>  开启「联网搜索」后也可用此命令搜索");
-                    local("/ai cancel  取消待确认操作并关闭联网搜索");
+                    local("/ai cancel  取消请求、待确认操作和联网搜索");
                     local("/ai status  查看本次连接的请求次数");
                     local("按 F8 打开本机设置（端点、模型 ID、模型 Key、搜索 Key）");
                     return 1;
@@ -85,10 +87,15 @@ public final class ProbeSession {
                         }))
                         .executes(context -> {
                             runtime.engine().cancel();
-                            runtime.searchFlow().invalidate();
-                            local(UiText.tr("[AI] 已取消待确认操作并关闭联网搜索", "[AI] Pending action and web search cancelled."));
+                            runtime.searchFlow().invalidateModel();
+                            local(UiText.tr("[AI] 已取消请求、待确认操作和联网搜索。已发送的请求仍可能计费。",
+                                    "[AI] Requests, pending action and search cancelled. Sent requests may still be billed."));
                             return 1;
                         }))
+                .then(Commands.literal("local")
+                        .executes(context -> localQuery(""))
+                        .then(Commands.argument("lookup", StringArgumentType.greedyString())
+                                .executes(context -> localQuery(StringArgumentType.getString(context, "lookup")))))
                 .then(Commands.literal("search")
                         .then(Commands.argument("query", StringArgumentType.greedyString())
                                 .executes(context -> {
@@ -108,6 +115,18 @@ public final class ProbeSession {
                             }
                             return 1;
                         })));
+    }
+
+    private int localQuery(String query) {
+        // Disarm one-shot search even when the user supplied an incomplete local query.
+        runtime.searchFlow().invalidate();
+        if (query.isBlank()) {
+            local(tr("[AI 本地] /ai local 手上是什么  ·  /ai local 配方 工作台",
+                    "[AI Local] /ai local held  ·  /ai local recipe crafting table"));
+        } else {
+            runtime.engine().submitLocal(query);
+        }
+        return 1;
     }
 
     private static void local(String line) {

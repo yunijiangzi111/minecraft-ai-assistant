@@ -14,18 +14,23 @@ public final class Redactor {
     public static final String HIDDEN_KEY = "[已隐藏密钥]";
 
     private static final Pattern CREDENTIAL_URL =
-            Pattern.compile("(?i)\\b[a-z][a-z0-9+.-]*://[^\\s/@]+:[^\\s/@]+@[^\\s]+");
+            Pattern.compile("(?i)\\b[a-z][a-z0-9+.-]*://[^\\s/?#@]+@[^\\s]+");
     private static final Pattern BEARER =
             Pattern.compile("(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{8,}");
     private static final Pattern SK_LIKE_KEY =
             Pattern.compile("\\bsk-[A-Za-z0-9_-]{8,}");
     private static final Pattern GOOGLE_KEY =
             Pattern.compile("\\bAIza[A-Za-z0-9_-]{35}");
-    private static final Pattern SENSITIVE_FIELD =
-            Pattern.compile("(?i)\\b(api[_-]?key|apikey|secret|token|access_token|password|passwd|authorization)"
-                    + "\\b\\s*[:=]\\s*\"?\\S{4,}");
+    private static final String FIELD_NAME =
+            "api[_-]?key|(?:api[_-]?|client[_-]?)?secret|(?:access[_-]?|auth[_-]?|refresh[_-]?)?token"
+                    + "|password|passwd|authorization|(?:x-amz-)?signature|subscription[_-]?key";
+    private static final Pattern SENSITIVE_FIELD = Pattern.compile(
+            "(?i)\\b(" + FIELD_NAME + ")\\b[\"']?\\s*[:=]\\s*(?:(?:basic|bearer)\\s+)?"
+                    + "(?:\"(?:[^\"\\\\]++|\\\\.)*+\"?|'(?:[^'\\\\]++|\\\\.)*+'?|\\S+)");
     private static final Pattern KEY_QUERY_PARAM =
-            Pattern.compile("(?i)([?&])(api[_-]?key|apikey|key|token|access_token|secret)=[^&\\s]+");
+            Pattern.compile("(?i)([?&#;])(" + FIELD_NAME + "|key|sig)=[^&\\s]+");
+    private static final Pattern ACCOUNT_COMMAND =
+            Pattern.compile("(?i)(?<!\\S)/(?:login|register|changepassword)\\s+\\S.*");
 
     /** 遮盖前能识别出已知密钥本身时，过短的密钥不做文本替换，交由 {@link #hasSensitive} 拦截。 */
     private static final int MIN_REPLACE_KEY_CHARS = 8;
@@ -40,7 +45,8 @@ public final class Redactor {
         if (knownKey != null && !knownKey.isEmpty() && text.contains(knownKey)) {
             return true;
         }
-        return CREDENTIAL_URL.matcher(text).find()
+        return ACCOUNT_COMMAND.matcher(text).find()
+                || CREDENTIAL_URL.matcher(text).find()
                 || BEARER.matcher(text).find()
                 || SK_LIKE_KEY.matcher(text).find()
                 || GOOGLE_KEY.matcher(text).find()
@@ -77,6 +83,7 @@ public final class Redactor {
         if (knownKey != null && knownKey.length() >= MIN_REPLACE_KEY_CHARS) {
             out = out.replace(knownKey, tr(HIDDEN_KEY, "[key hidden]"));
         }
+        out = replaceAll(out, ACCOUNT_COMMAND, tr(HIDDEN, "[hidden]"));
         out = replaceAll(out, CREDENTIAL_URL, tr("[已隐藏链接凭据]", "[URL credentials hidden]"));
         out = replaceAll(out, BEARER, "Bearer " + tr(HIDDEN, "[hidden]"));
         out = replaceAll(out, GOOGLE_KEY, tr(HIDDEN_KEY, "[key hidden]"));

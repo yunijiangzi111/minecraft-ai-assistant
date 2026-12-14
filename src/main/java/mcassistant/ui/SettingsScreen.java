@@ -177,7 +177,7 @@ public final class SettingsScreen extends Screen {
             label(g, tr("可选服务 · DeepSeek Search", "Optional · DeepSeek Search"), 48, 0xFFFFFF);
             label(g, tr("开启联网搜索后，下一次提问会发送给 DeepSeek。", "Web search sends your next question to DeepSeek."), 66, 0xDDDDDD);
             label(g, tr("已配置模型时，搜索结果会交给当前模型总结。", "Your active model can summarize the results."), 81, 0xDDDDDD);
-            label(g, tr("搜索 Key 与模型 Key 分开保存。", "Search and model keys are stored separately."), 96, 0xDDDDDD);
+            label(g, tr("密钥分开保存，搜索与总结可能分别计费。", "Separate keys. Both services may charge you."), 96, 0xDDDDDD);
         } else {
             String hint = switch (provider) {
                 case CUSTOM -> tr("完整 HTTPS 地址 · Chat Completions 兼容接口", "Full HTTPS URL for Chat Completions");
@@ -192,6 +192,7 @@ public final class SettingsScreen extends Screen {
         }
         label(g, search ? tr("搜索 API Key", "Search API key") : provider.displayName(english()) + " API Key", 117, 0xDDDDDD);
         String info = !status.isEmpty() ? status : !runtime.notice().isEmpty() ? runtime.notice()
+                : search ? tr("只想查配方？使用 /ai local 配方 工作台，无需密钥。", "For offline recipes, try /ai local recipe crafting table.")
                 : provider == ModelProvider.CUSTOM ? tr("仅填写可信地址。问题和密钥会发送到该地址。", "Only use a trusted URL. It receives your questions and key.")
                 : tr("切页不会切换模型。保存后生效，服务商可能收取费用。", "Save to activate. Your provider may charge for API calls.");
         int row = 185;

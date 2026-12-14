@@ -39,7 +39,6 @@ public final class LocalKnowledge implements LocalAnswerProvider {
 
     private static final int MAX_RECIPES = 5;
     private static final int MAX_NAME_MATCHES = 5;
-    private static final int MAX_INGREDIENT_ALTERNATIVES = 4;
     private static final Pattern ITEM_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
     private static final Pattern RECIPE_TOPIC = Pattern.compile("配方|合成|制作|材料|怎么做|加工|生产|量产|自动化|获得|获取|原料|做法|recipe|craft|ingredients?|manufactur|automat|how to make");
 
@@ -320,10 +319,7 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         if (items.length == 1) {
             return first;
         }
-        String tail = items.length <= MAX_INGREDIENT_ALTERNATIVES
-                ? ""
-                : "…";
-        return first + tr(" 等 ", " (one of ") + items.length + tr(" 种可选", " options)") + tail;
+        return first + tr(" 等 ", " (one of ") + items.length + tr(" 种可选", " options)");
     }
 
     private static String itemId(Item item) {

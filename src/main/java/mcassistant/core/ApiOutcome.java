@@ -5,6 +5,7 @@ import static mcassistant.core.Messages.tr;
 /** 一次模型请求的最终类别。公开聊天只允许出现 {@link #publicText()}，诊断只允许出现 {@link #code()}。 */
 public enum ApiOutcome {
     SUCCESS("SUCCESS", "成功", "Success"),
+    RESPONSE_TOO_LARGE("RESPONSE_TOO_LARGE", "响应超过 1 MiB，已停止接收", "Response exceeds 1 MiB"),
     TIMEOUT("TIMEOUT", "请求超时", "Request timed out"),
     AUTH("AUTH", "认证失败", "Authentication failed"),
     RATE_LIMIT("RATE_LIMIT", "请求过于频繁", "Too many requests"),

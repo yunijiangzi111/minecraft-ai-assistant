@@ -9,6 +9,7 @@ import mcassistant.core.ChatClient;
 import mcassistant.core.ChatText;
 import mcassistant.core.Diagnostics;
 import mcassistant.core.Redactor;
+import mcassistant.core.RequestWorker;
 
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -34,7 +35,8 @@ public final class SearchFlow {
     private final SearchClient searchClient;
     private final ChatClient chatClient;
     private final Diagnostics diagnostics;
-    private final Executor background;
+    private final RequestWorker searchWorker;
+    private final RequestWorker summaryWorker;
     private final Executor clientThread;
 
     private boolean enabled;
@@ -42,8 +44,6 @@ public final class SearchFlow {
     private int nextId = 1;
     private volatile int generation;
     private boolean inFlight;
-    private int searches;
-    private int summaries;
 
     public SearchFlow(Consumer<String> localChat,
                       Consumer<String> publicChat,
@@ -63,7 +63,8 @@ public final class SearchFlow {
         this.searchClient = searchClient;
         this.chatClient = chatClient;
         this.diagnostics = diagnostics;
-        this.background = background;
+        this.searchWorker = new RequestWorker(background);
+        this.summaryWorker = new RequestWorker(background);
         this.clientThread = clientThread;
     }
 
@@ -106,10 +107,9 @@ public final class SearchFlow {
         int id = nextId++;
         inFlight = true;
         publicReply = publicAnswers;
-        searches++;
         final int startedGeneration = generation;
         publish("[AI #" + id + tr(" 搜索] ", " Search] ") + query);
-        background.execute(() -> {
+        searchWorker.execute(() -> {
             if (generation != startedGeneration) return;
             long start = System.nanoTime();
             SearchResult result = searchSafely(key, query);
@@ -156,8 +156,7 @@ public final class SearchFlow {
             return;
         }
         String prompt = summaryPrompt(query, hits);
-        summaries++;
-        background.execute(() -> {
+        summaryWorker.execute(() -> {
             if (generation != startedGeneration) return;
             long start = System.nanoTime();
             ApiResult summary = askSafely(settings, modelKey, prompt);
@@ -254,7 +253,7 @@ public final class SearchFlow {
 
     public String status() {
         StringBuilder builder = new StringBuilder();
-        builder.append(tr("本次连接：搜索请求 ", "Searches: ")).append(searches).append(tr(" 次，模型总结 ", ", summaries: ")).append(summaries).append(tr(" 次", ""));
+        builder.append(tr("本次连接：搜索请求 ", "Searches: ")).append(searchWorker.started()).append(tr(" 次，模型总结 ", ", summaries: ")).append(summaryWorker.started()).append(tr(" 次", ""));
         if (inFlight) {
             builder.append(tr("（请求进行中）", " (in progress)"));
         }
@@ -282,12 +281,14 @@ public final class SearchFlow {
         stopSharing();
         inFlight = false;
         generation++;
+        searchWorker.cancel();
+        summaryWorker.cancel();
     }
 
     public void reset() {
         invalidateModel();
-        searches = 0;
-        summaries = 0;
+        searchWorker.reset();
+        summaryWorker.reset();
         nextId = 1;
     }
 

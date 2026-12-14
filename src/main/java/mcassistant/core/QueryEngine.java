@@ -30,7 +30,7 @@ public final class QueryEngine {
     private final Supplier<String> searchKeySupplier;
     private final ChatClient client;
     private final Diagnostics diagnostics;
-    private final Executor background;
+    private final RequestWorker background;
     private final Executor clientThread;
 
     private LocalAnswerProvider localProvider = question -> null;
@@ -52,12 +52,11 @@ public final class QueryEngine {
     private int proposalRevision;
     private boolean publicAnswers;
     private boolean publicReply;
-    private int requests;
     private int nextId = 1;
     private volatile int generation;
     private boolean inFlight;
 
-    private record PendingCommand(String token, String command, LevelProposal proposal, Object context,
+    private record PendingCommand(String token, String command, Object context,
                                   int requestId, boolean announced, Action action) {}
 
     /** 只在玩家确认后调用 execute。无法执行时，仅显示说明。 */
@@ -83,7 +82,7 @@ public final class QueryEngine {
         this.searchKeySupplier = searchKeySupplier;
         this.client = client;
         this.diagnostics = diagnostics;
-        this.background = background;
+        this.background = new RequestWorker(background);
         this.clientThread = clientThread;
     }
 
@@ -109,6 +108,15 @@ public final class QueryEngine {
 
     /** 提交问答。会改变世界的操作都需要再确认。 */
     public void submit(String raw) {
+        submit(raw, false);
+    }
+
+    /** Read-only lookup. No model fallback, public output, command planning or execution. */
+    public void submitLocal(String raw) {
+        submit(raw, true);
+    }
+
+    private void submit(String raw, boolean localOnly) {
         cancelPreset();
         String question = raw == null ? "" : raw.strip();
         String error = questionError(question);
@@ -126,7 +134,12 @@ public final class QueryEngine {
         boolean explicit = CommandRequest.explicit(question) != null;
         LocalAnswer local = explicit ? null : localProvider.answer(question);
         if (local != null) {
-            answerLocal(question, local, key, searchKey);
+            answerLocal(question, local, key, searchKey, !localOnly && publicAnswers);
+            return;
+        }
+        if (localOnly) {
+            localChat.accept(tr("[AI 本地] 仅支持主手和配方查询。未联网，未公开。试试 /ai local 配方 工作台",
+                    "[AI Local] Only held items and recipes are supported. Nothing sent. Try /ai local recipe crafting table."));
             return;
         }
         LevelProposal.Intent intent = explicit ? null : LevelProposal.identify(question);
@@ -150,7 +163,7 @@ public final class QueryEngine {
                 localChat.accept("[AI] " + (context == null ? tr("请先进入世界", "Join a world first.") : action.preview()));
                 return;
             }
-            pendingCommand = new PendingCommand(UUID.randomUUID().toString(), action.preview(), null,
+            pendingCommand = new PendingCommand(UUID.randomUUID().toString(), action.preview(),
                     context, 0, false, action);
             confirmationControls.accept(pendingCommand.token(), action.preview());
             return;
@@ -158,28 +171,40 @@ public final class QueryEngine {
         askModel(question, key, searchKey, null);
     }
 
-    private void answerLocal(String question, LocalAnswer answer, String key, String searchKey) {
+    private void answerLocal(String question, LocalAnswer answer, String key, String searchKey, boolean share) {
         if (!answer.isAvailable()) {
             localChat.accept(tr("[AI 本地] ", "[AI Local] ") + Redactor.scrubForSharing(answer.unavailableReason(), key, searchKey));
             return;
         }
-        String joined = Redactor.scrubForSharing(String.join(tr("；", "; "), answer.lines()), key, searchKey);
-        List<String> chunks = ChatText.chunks(joined);
-        if (chunks.isEmpty()) {
+        String separator = share ? tr("；", "; ") : "\n";
+        String joined = String.join(separator, answer.lines().stream()
+                .map(line -> ChatText.flatten(Redactor.scrubForSharing(line, key, searchKey)))
+                .filter(line -> !line.isBlank()).toList());
+        if (joined.isBlank()) {
             localChat.accept(tr("[AI 本地] 本地答案为空", "[AI Local] No local answer."));
             return;
         }
         int id = nextId++;
-        Consumer<String> output = publicAnswers ? publicChat : localChat;
-        output.accept("[AI #" + id + tr(" 提问] ", " Question] ") + question);
+        if (!share) {
+            localChat.accept("[AI #" + id + tr(" 仅本机] ", " Private] ") + question);
+            localChat.accept("[AI #" + id + tr(" 本地] ", " Local] ") + ChatText.privateBody(joined));
+            return;
+        }
+        List<String> chunks = ChatText.chunks(joined);
+        publicChat.accept("[AI #" + id + tr(" 提问] ", " Question] ") + question);
         for (int i = 0; i < chunks.size(); i++) {
             String prefix = i == 0 ? "[AI #" + id + tr(" 本地] ", " Local] ") : "[AI #" + id + tr(" 本地·续] ", " Local+] ");
-            output.accept(prefix + chunks.get(i));
+            publicChat.accept(prefix + chunks.get(i));
         }
     }
 
     private void previewPreset(PresetCatalog.PresetAction preset) {
-        PendingCommand pending = new PendingCommand(UUID.randomUUID().toString(), preset.command(), null, proposalContext.get(), 0, false, null);
+        Object context = proposalContext.get();
+        if (context == null || !proposalAllowed.test(preset.command())) {
+            proposalUnavailable();
+            return;
+        }
+        PendingCommand pending = new PendingCommand(UUID.randomUUID().toString(), preset.command(), context, 0, false, null);
         pendingCommand = pending;
         localChat.accept(tr("[AI 预设] /", "[AI Preset] /") + preset.command());
         confirmationControls.accept(pending.token(), pending.command());
@@ -228,7 +253,6 @@ public final class QueryEngine {
         int id = nextId++;
         inFlight = true;
         publicReply = publicAnswers;
-        requests++;
         int startedGeneration = generation;
         int startedRevision = proposalRevision;
         Consumer<String> output = publicReply ? publicChat : localChat;
@@ -276,7 +300,6 @@ public final class QueryEngine {
                 if (!retry && result != null && result.outcome() == ApiOutcome.INVALID_RESPONSE
                         && generation == plan.generation() && proposalRevision == plan.revision()
                         && Objects.equals(plan.context(), proposalContext.get())) {
-                    requests++;
                     String hint = root == null ? tr("inspect_game_command，参数 root", "inspect_game_command (root)")
                             : tr("preview_game_command，参数 command", "preview_game_command (command)");
                     planCommand(plan, guide + tr("\n上次响应格式无效。需要操作时只返回一个工具调用：", "\nInvalid format. For an action return just one tool call: ") + hint
@@ -296,7 +319,6 @@ public final class QueryEngine {
         }
         if (root == null && result != null && result.outcome() == ApiOutcome.TOOL_UNAVAILABLE) {
             localChat.accept(tr("[AI] 当前模型接口未接受指令工具，本次按普通问答处理。", "[AI] Tools unavailable. Retrying as a plain chat request."));
-            requests++;
             background.execute(() -> {
                 if (generation != plan.generation()) return;
                 long start = System.nanoTime();
@@ -318,7 +340,6 @@ public final class QueryEngine {
             if (root == null && commandRoots.get().contains(value)) {
                 String syntax = commandUsage.apply(value);
                 if (!syntax.isBlank() && !Redactor.hasSensitive(syntax, plan.key(), plan.searchKey())) {
-                    requests++;
                     planCommand(plan, syntax, value);
                     return;
                 }
@@ -334,7 +355,7 @@ public final class QueryEngine {
                         proposalUnavailable();
                     }
                 });
-                pendingCommand = new PendingCommand(UUID.randomUUID().toString(), command, null, plan.context(),
+                pendingCommand = new PendingCommand(UUID.randomUUID().toString(), command, plan.context(),
                         plan.id(), false, action);
                 confirmationControls.accept(pendingCommand.token(), action.preview());
                 return;
@@ -360,7 +381,7 @@ public final class QueryEngine {
         if (confirm) {
             apply();
         } else {
-            cancel();
+            dismissPending();
             localChat.accept(tr("[AI] 已取消操作", "[AI] Action cancelled."));
         }
     }
@@ -381,8 +402,7 @@ public final class QueryEngine {
             pending.action().execute().run();
             return;
         }
-        if (pending.proposal() != null
-                && !proposalAllowed.test(pending.command())) {
+        if (!proposalAllowed.test(pending.command())) {
             proposalUnavailable();
             return;
         }
@@ -466,7 +486,7 @@ public final class QueryEngine {
             proposalUnavailable();
             return;
         }
-        PendingCommand pending = new PendingCommand(UUID.randomUUID().toString(), proposal.command(), proposal,
+        PendingCommand pending = new PendingCommand(UUID.randomUUID().toString(), proposal.command(),
                 context, id, publicReply, null);
         pendingCommand = pending;
         String detail = proposal.description() + tr("。实际命令 /", ". Command: /") + proposal.command();
@@ -483,7 +503,7 @@ public final class QueryEngine {
 
     public String status() {
         String state = inFlight ? tr("（请求进行中）", " (in progress)") : "";
-        return tr("本次连接实际启动的请求次数：", "Model requests: ") + requests + state;
+        return tr("本次连接实际启动的请求次数：", "Model requests: ") + background.started() + state;
     }
 
     public boolean publicAnswers() {
@@ -497,7 +517,20 @@ public final class QueryEngine {
         }
     }
 
+    /** Explicit /ai cancel also stops queued retries and drops replies already on the game queue. */
     public void cancel() {
+        stopRequest();
+        dismissPending();
+    }
+
+    private void stopRequest() {
+        generation++;
+        background.cancel();
+        inFlight = false;
+        publicReply = false;
+    }
+
+    private void dismissPending() {
         PendingCommand pending = pendingCommand;
         cancelPreset();
         if (pending != null && pending.announced() && publicAnswers) {
@@ -507,8 +540,7 @@ public final class QueryEngine {
 
     /** 切换凭据后拒收旧接口的迟到结果，保留本次连接的请求计数。 */
     public void invalidateModel() {
-        generation++;
-        inFlight = false;
+        stopRequest();
         cancelPreset();
         setPublicAnswers(false);
     }
@@ -520,12 +552,9 @@ public final class QueryEngine {
 
     /** 换世界或断线后，待执行的预设和在途回复失效，问答恢复为仅本机显示。 */
     public void reset() {
-        cancelPreset();
-        setPublicAnswers(false);
-        inFlight = false;
-        requests = 0;
+        invalidateModel();
+        background.reset();
         nextId = 1;
-        generation++;
     }
 
     public static String questionError(String question) {

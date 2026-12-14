@@ -75,6 +75,15 @@ public final class ChatText {
         return String.join("\n", lines);
     }
 
+    static String privateBody(String text) {
+        String[] lines = text.split("\n", MAX_LOCAL_LINES + 1);
+        String body = String.join("\n", List.of(lines).subList(0, Math.min(lines.length, MAX_LOCAL_LINES)));
+        if (body.length() > MAX_REPLY_CHARS || lines.length > MAX_LOCAL_LINES) {
+            body = abbreviate(body, MAX_REPLY_CHARS);
+        }
+        return body;
+    }
+
     /** 本机保留段落；公开聊天每条只允许一行，并保留简短的续行标记。 */
     public static List<String> replyLines(int id, String text, boolean shared) {
         if (text.isEmpty()) {
@@ -82,12 +91,7 @@ public final class ChatText {
         }
         String prefix = "[AI #" + id + tr(" 回复] ", " Reply] ");
         if (!shared) {
-            String[] lines = text.split("\n", MAX_LOCAL_LINES + 1);
-            String body = String.join("\n", List.of(lines).subList(0, Math.min(lines.length, MAX_LOCAL_LINES)));
-            if (body.length() > MAX_REPLY_CHARS || lines.length > MAX_LOCAL_LINES) {
-                body = abbreviate(body, MAX_REPLY_CHARS);
-            }
-            return List.of(prefix + body);
+            return List.of(prefix + privateBody(text));
         }
         List<String> lines = new ArrayList<>();
         String remaining = text;

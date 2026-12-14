@@ -1,8 +1,12 @@
-# Minecraft AI Assistant 0.7.0
+# Minecraft AI Assistant 0.7.1
 
-[中文](README.md) · [Download the JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/tag/v0.7.0)
+[中文](README.md) · [Download the JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/tag/v0.7.1)
 
 Install on the client with Minecraft 1.21.1, NeoForge 21.1.248 and Java 21. Close the game, remove older assistant JARs and put the new JAR in your instance’s `mods` folder.
+
+## Look up a recipe without a key
+
+Type `/ai local recipe crafting table` or `/ds local held`. This read-only lookup stays private even with Public on. It disarms the next search and never falls back to an API or an action. The Public setting still applies to subsequent regular questions. For sharing, turn Search off, turn Public on and type `/ai recipe crafting table`.
 
 ## Ask your first question
 
@@ -19,9 +23,11 @@ Install on the client with Minecraft 1.21.1, NeoForge 21.1.248 and Java 21. Clos
 
 ## Privacy and controls
 
-Keep **Public** off for private game chat. Your provider still receives the question and may receive relevant item, recipe, mod or command details. Command previews require confirmation. Use `/ai cancel` to dismiss a pending action. Planning, retries and fallback chat may incur extra requests.
+Keep **Public** off for private game chat. Your provider still receives the question and may receive relevant item, recipe, mod or command details. Command previews require confirmation. Use `/ai cancel` to dismiss a pending action, disarm search, cancel queued work and discard late replies. The mod tries to interrupt active requests. Sent requests can still be billed. Planning, retries and fallback chat may incur extra requests.
 
 **Web search** sends the next query to DeepSeek Search using a separate key. Your active model can summarize the results. Windows Credential Manager stores keys per instance and endpoint when available. Otherwise keys last only for the current session.
+
+Minecraft may log private chat locally. Paste credentials only into the F8 key fields. See [Data flow and storage](PRIVACY.md#english). Successful HTTP responses are limited to 1 MiB. Deadlines include the response body (60 seconds for chat, 20 for search).
 
 ## Local commands and language
 

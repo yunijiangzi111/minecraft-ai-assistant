@@ -61,7 +61,7 @@ public final class ChatToolbar {
                     restoreInputFocus(chat, input);
                 });
         search.setTooltip(Tooltip.create(Component.literal(
-                tr("开启后，下一条 /ai 或 /ds 提问将交给 DeepSeek 搜索，所选模型总结，提交后自动关闭。", "Send the next question to DeepSeek Search. The active model can summarize the results."))));
+                tr("下一条普通提问交给 DeepSeek 搜索，当前模型可总结。两项服务可能分别计费。/ai local 仅本机查询。", "DeepSeek Search and model summaries may be billed separately. Use /ai local for a private offline lookup."))));
         Button settings = chatButton(searchX + SEARCH_WIDTH + GAP, y, SETTINGS_WIDTH,
                 Component.literal(tr("设置", "Settings")), button -> Minecraft.getInstance().setScreen(new SettingsScreen(runtime)));
         settings.setTooltip(Tooltip.create(Component.literal(tr("打开本机设置（F8）", "Open settings (F8)"))));

@@ -268,6 +268,8 @@ public final class SearchGroupTests {
                 new SearchHit("标题 " + sandbox.modelKey, "https://example.com/ref?token=" + sandbox.searchKey,
                         "资料 " + sandbox.searchKey),
                 new SearchHit("A".repeat(76) + sandbox.searchKey, "https://example.com/" + encodedKey, "摘要"),
+                new SearchHit("片段", "https://example.com/page#key=%66ixture-search-credential", "资料"),
+                new SearchHit("锚点", "https://example.com/page#%66ixture-search-credential", "资料"),
                 new SearchHit("公开来源", "https://example.com/safe", "公开资料")));
         sandbox.summary = ApiResult.success("测试 " + sandbox.modelKey + " " + sandbox.searchKey);
         SearchFlow flow = sandbox.flow(dir.resolve("search-privacy.log"));
@@ -306,7 +308,7 @@ public final class SearchGroupTests {
         flow.setEnabled(true);
         flow.submit("第一条示例搜索", true);
         background.remove().run();
-        checks.contains(flow.status(), "搜索请求 1 次，模型总结 1 次", "已排入队列的两类请求同时计数");
+        checks.contains(flow.status(), "搜索请求 1 次，模型总结 0 次", "排队中的总结尚未启动，不计数");
         flow.setEnabled(true);
         flow.reset();
         checks.isTrue(!flow.enabled(), "更换连接会关闭搜索");

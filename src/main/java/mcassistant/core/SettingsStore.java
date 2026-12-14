@@ -52,9 +52,9 @@ public final class SettingsStore {
             JsonObject object = root.getAsJsonObject();
             AssistantSettings settings = new AssistantSettings(stringField(object, "endpoint"),
                     stringField(object, "model"), stringField(object, "credentialTarget"));
-            String endpointError = validateEndpoint(settings);
-            if (endpointError != null) {
-                loadError = tr("已有端点无法使用，请在设置中更正：", "Update the saved endpoint: ") + endpointError;
+            String settingsError = validateSettings(settings);
+            if (settingsError != null) {
+                loadError = tr("配置无法使用，请在设置中更正：", "Update the saved settings: ") + settingsError;
                 return AssistantSettings.EMPTY;
             }
             return settings;
@@ -68,9 +68,9 @@ public final class SettingsStore {
     }
 
     public void save(AssistantSettings settings) throws IOException {
-        String endpointError = validateEndpoint(settings);
-        if (endpointError != null) {
-            throw new IOException(endpointError);
+        String settingsError = validateSettings(settings);
+        if (settingsError != null) {
+            throw new IOException(settingsError);
         }
         JsonObject object = new JsonObject();
         object.addProperty("endpoint", settings.endpoint());
@@ -90,8 +90,18 @@ public final class SettingsStore {
         }
     }
 
-    private static String validateEndpoint(AssistantSettings settings) {
-        return settings.endpoint().isEmpty() ? null : AssistantSettings.endpointError(settings.endpoint());
+    private static String validateSettings(AssistantSettings settings) {
+        if (settings.equals(AssistantSettings.EMPTY)) return null;
+        String error = ModelProvider.endpointError(settings.endpoint());
+        if (error != null) return error;
+        error = AssistantSettings.modelError(settings.model());
+        if (error != null) return error;
+        String target = settings.credentialTarget();
+        if (!target.isEmpty() && (!target.startsWith(CredentialManager.TARGET_PREFIX)
+                || !target.substring(CredentialManager.TARGET_PREFIX.length()).matches("[a-f0-9]{16}"))) {
+            return tr("凭据引用无效", "Invalid credential reference.");
+        }
+        return null;
     }
 
     private static String stringField(JsonObject object, String name) {
