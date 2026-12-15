@@ -50,3 +50,9 @@ Turn off Search for local queries. These examples need no model key.
 Click **Confirm** to submit an action or use `/ai cancel`. The server checks permissions. More general requests and level proposals such as `/ai add 1 XP level` require an API key.
 
 The bundled **ChatCmd** shortcuts are separate. Most submit immediately. Try `#time day`, `#weather clear`, `#gamemode creative`, `#give diamond_sword 1`, `#locate village`, `#effect speed 2 30`, or `#enchant sharpness5`. Bulk removal and full resets require a second step. Review the warning, then use `#confirm` or `#cancel`. Type `##` to send a literal leading hash. The standalone ChatCmd mod, if installed, takes over this shortcut.
+
+## Core tests on Windows
+
+With JDK 21 and Python 3.10+, run `python scripts/test-core.py` from the repository root. It verifies the SHA-256 of Gson 2.10.1 and JNA 5.14.0 from Maven Central. Pass a directory containing those JARs for offline use. [CI](https://github.com/yunijiangzi111/minecraft-ai-assistant/actions/workflows/core.yml) runs this suite on pushes to main and pull requests. It uses local HTTP fixtures and temporary Windows test credentials. It does not start Minecraft or verify the full game build.
+
+Keep API keys, personal configuration and raw logs out of issues. See [data handling](PRIVACY.md#english).

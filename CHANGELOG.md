@@ -1,5 +1,9 @@
 # 更新日志
 
+## 仓库维护 · 2026-12-15
+
+增加中英文下载与测试说明。Windows 核心测试可独立运行，覆盖 PR 和 main 分支推送。游戏代码、版本号及已发布的 0.7.1 JAR 保持不变。
+
 ## [0.7.1](https://github.com/yunijiangzi111/minecraft-ai-assistant/compare/v0.7.0...v0.7.1) · 2026-12-14
 
 - 新增 `/ai local` 和 `/ds local`。主手和配方只查本机，关闭本次搜索，不会转模型。私密结果分行显示，公开聊天保留原有分块。

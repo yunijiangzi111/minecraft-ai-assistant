@@ -1,12 +1,16 @@
 # Minecraft 游戏内 AI 助手
 
-[English setup guide](README.en.md)
+[下载最新版本](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/latest) · [English setup guide](README.en.md) · [隐私说明](PRIVACY.md) · [自动测试](https://github.com/yunijiangzi111/minecraft-ai-assistant/actions/workflows/core.yml)
 
 输入 `/ai local 手上是什么` 或 `/ai local 配方 工作台`，无需密钥即可在本机查看物品和已同步配方。按 **F8** 配置模型后，还可以提问、搜索和预览游戏指令。旧命令 `/ds` 与 `/ai` 共用当前模型，切换前可用 `/ai status` 查看。内置 ChatCmd 的 `#` 中英文快捷指令。
 
 当前版本 **0.7.1**，支持 Minecraft **1.21.1**、NeoForge **21.1.248 至 21.2 之前**，使用 Java **21**。模组装在客户端即可。
 
 [查看更新日志](CHANGELOG.md)
+
+## 第一次使用
+
+在发布页的 Assets 中下载以 .jar 结尾的文件，源码压缩包不能直接放进游戏。先试用本地查询，联网问答需要自己的 API Key，可能产生费用。请勿在聊天或 Issue 中粘贴密钥、完整配置或未脱敏日志。
 
 ## 安装
 
@@ -107,6 +111,12 @@
 - 在聊天栏按 `/` 打开指令输入后，可按 `↑` 调出历史指令并回车提交。设置可用鼠标点击，或在游戏中按 F8 打开。
 - **联网搜索**默认关闭。点击开启后，提交下一条 `/ai 问题` 或 `/ai search 关键词` 即使用本次授权，开关随即复位。结果与来源跟随「公开问答」设置。再次点击或输入 `/ai cancel` 可以取消尚未使用的授权。
 - 搜索只向 DeepSeek Search API 发送本次关键词和结果数上限。搜索成功后，配置了模型的客户端最多会再请求一次总结。创世神的 `//set hand` 等游戏指令照常由相应模组处理。
+
+## 在 Windows 验证核心逻辑
+
+安装 JDK 21 和 Python 3.10+，在仓库根目录运行 `python scripts/test-core.py`。脚本从 Maven Central 下载并校验 Gson 2.10.1 和 JNA 5.14.0。离线时可把两个同名 JAR 放在一个目录，将目录路径作为脚本参数传入。
+
+推送至 main 或发起 PR 时，GitHub Actions 运行相同测试。测试使用模拟服务、回环网络和临时 Windows 测试凭据，不需要游戏、存档或真实 API Key。测试只编译测试入口引用的代码。游戏界面、NeoForge 集成和发行包仍需单独验证。
 
 ## 从源码构建
 
