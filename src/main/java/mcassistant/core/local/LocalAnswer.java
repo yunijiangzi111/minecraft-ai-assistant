@@ -5,12 +5,18 @@ import java.util.List;
 /**
  * 本地数据能直接回答的内容。
  *
- * @param lines             可直接公开的多行答案（每行一段，发布时按聊天长度切块）
+ * @param lines             每行一段，公开问答时按聊天长度切块
+ * @param links             仅供本地配方翻页和查询的按钮
  * @param unavailableReason 有本地入口但数据不够时的说明；此时不发任何请求，也不公开
  */
-public record LocalAnswer(List<String> lines, String unavailableReason) {
+public record LocalAnswer(List<String> lines, String unavailableReason, List<RecipeQuery.Link> links) {
+
+    public LocalAnswer(List<String> lines, String unavailableReason) {
+        this(lines, unavailableReason, List.of());
+    }
 
     public LocalAnswer {
+        links = List.copyOf(links);
         lines = lines == null ? List.of() : List.copyOf(lines);
     }
 

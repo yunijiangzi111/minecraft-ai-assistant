@@ -23,6 +23,7 @@ public final class ChatToolbar {
     private static final int SHARE_WIDTH = 86;
     private static final int SEARCH_WIDTH = 86;
     private static final int SETTINGS_WIDTH = 56;
+    private static final int RECIPES_WIDTH = 54;
 
     private final AssistantRuntime runtime;
 
@@ -65,6 +66,12 @@ public final class ChatToolbar {
         Button settings = chatButton(searchX + SEARCH_WIDTH + GAP, y, SETTINGS_WIDTH,
                 Component.literal(tr("设置", "Settings")), button -> Minecraft.getInstance().setScreen(new SettingsScreen(runtime)));
         settings.setTooltip(Tooltip.create(Component.literal(tr("打开本机设置（F8）", "Open settings (F8)"))));
+        if (x >= RECIPES_WIDTH + GAP + 2) {
+            Button recipes = chatButton(x - RECIPES_WIDTH - GAP, y, RECIPES_WIDTH, Component.literal(tr("配方", "Recipes")),
+                    button -> runtime.openRecipes(input.getValue()));
+            recipes.setTooltip(Tooltip.create(Component.literal(tr("本机查看合成图解和用途", "Browse crafting and uses locally"))));
+            event.addListener(recipes);
+        }
         event.addListener(share);
         event.addListener(search);
         event.addListener(settings);

@@ -10,6 +10,11 @@ public interface LocalAnswerProvider {
      */
     LocalAnswer answer(String question);
 
+    /** Extra queries explicitly restricted to /ai local and /ds local. */
+    default LocalAnswer answerPrivate(String question) {
+        return answer(question);
+    }
+
     /** 在游戏线程提取与本次问题有关的注册数据。 */
     default String modelContext(String question) {
         return "";

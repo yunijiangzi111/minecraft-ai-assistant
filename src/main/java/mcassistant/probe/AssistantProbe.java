@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import mcassistant.chatcmd.ChatCmdBridge;
 import mcassistant.core.Messages;
 import mcassistant.ui.ChatToolbar;
+import mcassistant.ui.CraftingScreen;
 import mcassistant.ui.SettingsScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -112,5 +113,8 @@ public final class AssistantProbe {
 
     private void onRecipesUpdated(RecipesUpdatedEvent event) {
         runtime.invalidateLocalData();
+        // An open guide holds a snapshot of the old recipes and their ingredients.
+        Minecraft game = Minecraft.getInstance();
+        if (game.screen instanceof CraftingScreen) game.setScreen(null);
     }
 }

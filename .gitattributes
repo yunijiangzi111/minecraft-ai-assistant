@@ -1,0 +1,3 @@
+# Keep release resources identical in Windows and Linux checkouts.
+src/main/resources/** text eol=lf
+src/main/resources/META-INF/licenses/ChatCmd-LICENSE-MIT.txt text eol=crlf

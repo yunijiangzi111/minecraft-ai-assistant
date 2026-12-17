@@ -3,10 +3,12 @@ package mcassistant.probe;
 import static mcassistant.core.Messages.tr;
 
 import mcassistant.ui.UiText;
+import mcassistant.ui.RecipeSearchScreen;
 import mcassistant.chatcmd.ChatCmdBridge;
 import mcassistant.core.AssistantSettings;
 import mcassistant.core.ModelProvider;
 import mcassistant.core.Redactor;
+import mcassistant.core.local.RecipeQuery;
 import mcassistant.core.ChatApiClient;
 import mcassistant.core.CommandRequest;
 import mcassistant.core.EffectRequest;
@@ -292,6 +294,7 @@ public final class AssistantRuntime {
             engine = new QueryEngine(this::localLine, this::publicLine, this::settings, this::currentKey,
                     this::searchKey, new ChatApiClient(), diagnostics, background, minecraft);
             engine.setLocalProvider(localKnowledge);
+            engine.setRecipeLinks(this::localRecipeLinks);
             engine.setCommandRunner(this::runCommand);
             engine.setProposalChecks(this::proposalContext, this::proposalAllowed);
             engine.setConfirmationControls(this::localConfirmationControls);
@@ -428,6 +431,15 @@ public final class AssistantRuntime {
         ChatCmdBridge.resetSession();
     }
 
+    public void openRecipes(String draft) {
+        Minecraft game = Minecraft.getInstance();
+        if (game.player == null || game.level == null) return;
+        game.setScreen(new RecipeSearchScreen(draft, localKnowledge::findItems, query -> {
+            searchFlow().invalidate();
+            engine().submitLocal(query);
+        }));
+    }
+
     public void setPublicAnswers(boolean enabled) {
         engine().setPublicAnswers(enabled);
         if (!enabled) {
@@ -449,6 +461,16 @@ public final class AssistantRuntime {
         minecraft.gui.getChat().addMessage(AssistantProbe.chatDisplay(line, Component.literal(line)));
     }
 
+    private void localRecipeLinks(List<RecipeQuery.Link> links) {
+        var chat = Minecraft.getInstance().gui.getChat();
+        var row = Component.literal(tr("[本机] ", "[Local] ")).withStyle(ChatFormatting.GRAY);
+        for (var link : links) {
+            String command = link.query().command();
+            row.append(chatButton("[" + link.label() + "]", ChatFormatting.AQUA, command, command)).append(" ");
+        }
+        chat.addMessage(row);
+    }
+
     private void localConfirmationControls(String token, String command) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null || minecraft.gui == null) {
@@ -457,12 +479,12 @@ public final class AssistantRuntime {
         boolean travel = command.equals(tr("传送到最近的要塞内部", "Teleport inside the nearest stronghold"));
         String detail = travel || command.startsWith("/") ? command : "/" + command;
         Component controls = Component.literal("[AI] " + detail + "  ")
-                .append(confirmationButton(travel ? UiText.tr("[确认传送]", "[Teleport]") : UiText.tr("[确认执行]", "[Confirm]"), ChatFormatting.GREEN,
+                .append(chatButton(travel ? UiText.tr("[确认传送]", "[Teleport]") : UiText.tr("[确认执行]", "[Confirm]"), ChatFormatting.GREEN,
                         "/ai apply " + token, UiText.tr("点击确认：", "Confirm ") + detail));
         minecraft.gui.getChat().addMessage(controls);
     }
 
-    private static Component confirmationButton(String label, ChatFormatting color, String action, String hint) {
+    private static Component chatButton(String label, ChatFormatting color, String action, String hint) {
         return Component.literal(label).withStyle(style -> style.withColor(color)
                 .withBold(true)
                 .withUnderlined(true)

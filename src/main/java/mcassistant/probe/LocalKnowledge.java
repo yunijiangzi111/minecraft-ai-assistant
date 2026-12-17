@@ -3,9 +3,11 @@ package mcassistant.probe;
 import static mcassistant.core.Messages.tr;
 
 import mcassistant.core.ChatText;
+import mcassistant.core.local.ItemCatalog;
 import mcassistant.core.local.LocalAnswer;
 import mcassistant.core.local.LocalAnswerProvider;
 import mcassistant.core.local.LocalQuestion;
+import mcassistant.core.local.RecipeQuery;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -13,6 +15,7 @@ import net.minecraft.locale.Language;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
@@ -27,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -44,6 +48,8 @@ public final class LocalKnowledge implements LocalAnswerProvider {
 
     private final RecipeIndex<Item, RecipeMatch> recipes =
             new RecipeIndex<>(Comparator.comparing(match -> match.holder().id().toString()));
+    private final RecipeGuide guide = new RecipeGuide();
+    private ItemCatalog catalog;
     private Language indexedLanguage;
     private Map<String, List<ResourceLocation>> itemNames = Map.of();
 
@@ -60,7 +66,8 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         }
         ClientPacketListener connection = minecraft.getConnection();
         if (intent == LocalQuestion.NAMED_RECIPE) {
-            return describeNamedRecipe(minecraft, connection, request.target(), question);
+            return resolveItem(request.target(), question, item ->
+                    describeRecipes(minecraft, item, connection, tr("查询物品：", "Item: ") + displayName(item)));
         }
         ItemStack held = minecraft.player.getMainHandItem();
         if (held.isEmpty()) {
@@ -72,12 +79,34 @@ public final class LocalKnowledge implements LocalAnswerProvider {
                         tr("主手物品：", "Main hand: ") + held.getHoverName().getString());
     }
 
-    public void invalidate() {
-        recipes.clear();
+    @Override
+    public LocalAnswer answerPrivate(String question) {
+        RecipeQuery query = RecipeQuery.parse(question);
+        if (query == null) return answer(question);
+        String error = query.error();
+        if (error != null) return LocalAnswer.unavailable(error);
+        Minecraft game = Minecraft.getInstance();
+        ClientPacketListener connection = game.getConnection();
+        if (game.player == null || game.level == null || connection == null) {
+            return LocalAnswer.unavailable(tr("请先进入世界", "Join a world first."));
+        }
+        Function<Item, LocalAnswer> lookup = item -> query.kind() == RecipeQuery.Kind.USES
+                ? guide.uses(game, connection, item, query)
+                : guide.plan(item, query, input -> recipesFor(game, connection, input));
+        if (query.held()) {
+            ItemStack held = game.player.getMainHandItem();
+            if (held.isEmpty()) return LocalAnswer.unavailable(tr("主手没有物品", "Your main hand is empty."));
+            return lookup.apply(held.getItem());
+        }
+        return resolveItem(query.target(), null, lookup);
     }
 
-    private LocalAnswer describeNamedRecipe(Minecraft minecraft, ClientPacketListener connection, String target,
-                                            String question) {
+    public void invalidate() {
+        recipes.clear();
+        guide.clear();
+    }
+
+    private LocalAnswer resolveItem(String target, String question, Function<Item, LocalAnswer> lookup) {
         if (target.isEmpty()) {
             return LocalAnswer.unavailable(tr("请输入 /ai 配方 <物品名或 ID>，例如 /ai 配方 minecraft:diamond_sword", "Use /ai recipe <name or ID>, e.g. /ai recipe minecraft:diamond_sword"));
         }
@@ -90,7 +119,7 @@ public final class LocalKnowledge implements LocalAnswerProvider {
                         .limit(shown).toList();
                 String remaining = shown < matchingNames.size() ? tr(" 等 ", " of ") + matchingNames.size() + tr(" 项", " matches") : "";
                 return LocalAnswer.unavailable(tr("找到同名物品：", "Multiple matches: ") + String.join(tr("、", ", "), candidates) + remaining
-                        + tr("。请用 /ai 配方 <完整 ID> 指定", ". Use /ai recipe <full ID>."));
+                        + tr("。请把物品名换成完整 ID", ". Replace the name with a full item ID."));
             }
             if (!matchingNames.isEmpty()) {
                 id = matchingNames.getFirst();
@@ -100,7 +129,7 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         }
         if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) {
             // 「怎么做玫瑰石英自动化产线」描述的是设计问题。让模型结合物品及配方解释。
-            if (!question.stripLeading().startsWith("配方") && target.indexOf(':') < 0
+            if (question != null && !question.stripLeading().startsWith("配方") && target.indexOf(':') < 0
                     && (target.contains("自动") || target.contains("产线") || target.contains("批量")
                     || target.contains("高效") || target.contains("生产线")
                     || target.matches("(?i).*(?:automation|production line|automated|factory|farm|efficiently).*"))) {
@@ -108,25 +137,38 @@ public final class LocalKnowledge implements LocalAnswerProvider {
             }
             return LocalAnswer.unavailable(tr("没有找到物品「", "Item not found: ‘") + target + tr("」，请核对游戏里的完整名称或物品 ID", "’. Check the in-game name or use the item ID."));
         }
-        Item item = BuiltInRegistries.ITEM.get(id);
-        String name = defaultName(item);
-        return describeRecipes(minecraft, item, connection, tr("查询物品：", "Item: ") + (name.isEmpty() ? id.toString() : name));
+        return lookup.apply(BuiltInRegistries.ITEM.get(id));
+    }
+
+    static String displayName(Item item) {
+        String name = ChatText.flatten(defaultName(item));
+        return name.isBlank() ? itemId(item) : name;
     }
 
     private void indexNames() {
         Language language = Language.getInstance();
         if (language != indexedLanguage) {
             Map<String, List<ResourceLocation>> names = new HashMap<>();
+            List<ItemCatalog.Entry> entries = new ArrayList<>();
             for (Item item : BuiltInRegistries.ITEM) {
                 String name = defaultName(item);
                 ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+                if (id != null && item != Items.AIR) {
+                    entries.add(new ItemCatalog.Entry(id.toString(), name.isBlank() ? id.toString() : ChatText.flatten(name)));
+                }
                 if (id != null && !name.isBlank() && !name.equals(item.getDescriptionId())) {
                     names.computeIfAbsent(nameKey(name), ignored -> new ArrayList<>()).add(id);
                 }
             }
             itemNames = names;
+            catalog = new ItemCatalog(entries);
             indexedLanguage = language;
         }
+    }
+
+    List<ItemCatalog.Entry> findItems(String term) {
+        indexNames();
+        return catalog.find(term);
     }
 
     private List<ResourceLocation> lookupNames(String target) {
@@ -253,7 +295,13 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         if (matches.size() > shown) {
             lines.add(tr("另有 ", "Also ") + (matches.size() - shown) + tr(" 条配方未显示", " more not shown"));
         }
-        return LocalAnswer.of(lines);
+        List<RecipeQuery.Link> links = new ArrayList<>();
+        String id = itemId(target);
+        if (matches.stream().anyMatch(RecipeGuide::standardCraft)) {
+            links.add(new RecipeQuery.Link(tr("看图", "View"), new RecipeQuery(RecipeQuery.Kind.VIEW, id, 1, 1)));
+        }
+        links.add(new RecipeQuery.Link(tr("查用途", "Uses"), new RecipeQuery(RecipeQuery.Kind.USES, id, 1, 1)));
+        return new LocalAnswer(lines, null, links);
     }
 
     private List<RecipeMatch> recipesFor(Minecraft minecraft, ClientPacketListener connection, Item target) {
@@ -310,7 +358,7 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         return line.toString();
     }
 
-    private static String describeIngredient(Ingredient ingredient, boolean idsOnly) {
+    static String describeIngredient(Ingredient ingredient, boolean idsOnly) {
         ItemStack[] items = ingredient.getItems();
         if (items.length == 0) {
             return tr("未知材料", "Unknown ingredient");
@@ -322,11 +370,11 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         return first + tr(" 等 ", " (one of ") + items.length + tr(" 种可选", " options)");
     }
 
-    private static String itemId(Item item) {
+    static String itemId(Item item) {
         ResourceLocation key = BuiltInRegistries.ITEM.getKey(item);
         return key == null ? tr("未知物品", "Unknown item") : key.toString();
     }
 
-    private record RecipeMatch(RecipeHolder<?> holder, ItemStack result) {
+    record RecipeMatch(RecipeHolder<?> holder, ItemStack result) {
     }
 }

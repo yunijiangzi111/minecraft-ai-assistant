@@ -32,6 +32,7 @@ public final class ProbeSession {
                         local("F8: choose a provider and enter your API key.");
                         local("/ai <question> or /ds <question> — replies are private by default.");
                         local("/ai local recipe crafting table — private lookup, no API or search.");
+                        recipeHelp();
                         local("/ai held or /ai recipe held — inspect your main hand.");
                         local("/ai recipe crafting table — use an item name or ID.");
                         local("/ai set time to day or /ai run /time set day — confirm before execution.");
@@ -46,6 +47,7 @@ public final class ProbeSession {
                     local("/ai <问题>  回车直接提交，聊天框上的「公开问答」决定显示范围");
                     local("/ai 执行 /time set day  预览原版命令，点击确认后提交");
                     local("/ai local 配方 工作台  仅在本机查询，不联网、不公开");
+                    recipeHelp();
                     local("/ai 配方 <物品名或 ID>  关闭「联网搜索」时查询已同步配方");
                     local("/ai 把我传送到要塞  房主点击确认后定位并传送");
                     local("/ai 让火不要再蔓延  描述目标，助手查询可用命令，点击确认后提交");
@@ -121,12 +123,20 @@ public final class ProbeSession {
         // Disarm one-shot search even when the user supplied an incomplete local query.
         runtime.searchFlow().invalidate();
         if (query.isBlank()) {
+            recipeHelp();
             local(tr("[AI 本地] /ai local 手上是什么  ·  /ai local 配方 工作台",
                     "[AI Local] /ai local held  ·  /ai local recipe crafting table"));
         } else {
             runtime.engine().submitLocal(query);
         }
         return 1;
+    }
+
+    private static void recipeHelp() {
+        local(tr("/ai local 材料 64 火把  ·  /ai local 图解 钻石镐",
+                "/ai local plan 64 torch  ·  /ai local view diamond pickaxe"));
+        local(tr("/ai local 用途 铁锭 @*  ·  点「配方」查物品，命令末尾加 #2 翻页",
+                "/ai local uses iron ingot @*  ·  Click Recipes to browse. Add #2 for page 2."));
     }
 
     private static void local(String line) {

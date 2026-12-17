@@ -2,7 +2,7 @@ import groovy.json.JsonSlurper
 
 plugins { id 'java' }
 
-version = '0.7.1'
+version = '0.7.2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
@@ -51,7 +51,11 @@ tasks.register('verifyReleaseJar') {
                 'assets/mcassistant_probe/lang/zh_cn.json', 'assets/mcassistant_probe/lang/en_us.json'
             ]
             assert names.toSet().size() == names.size() : 'Duplicate JAR entry'
-            assert names.containsAll(resources + ['mcassistant/probe/AssistantProbe.class'])
+            assert names.containsAll(resources + [
+                'mcassistant/probe/AssistantProbe.class', 'mcassistant/probe/RecipeGuide.class',
+                'mcassistant/core/local/CraftPlan.class', 'mcassistant/core/local/RecipeQuery.class',
+                'mcassistant/ui/CraftingScreen.class'
+            ])
             def unexpected = names.findAll { !(it in resources || it ==~ /mcassistant\/[\w$\/]+\.class/) }
             assert unexpected.empty : "Unexpected release files: $unexpected"
             def readEntry = { name -> zip.getInputStream(zip.getEntry(name)).getText('UTF-8').normalize() }

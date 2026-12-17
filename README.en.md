@@ -1,12 +1,30 @@
-# Minecraft AI Assistant 0.7.1
+# Minecraft AI Assistant 0.7.2
 
-[中文](README.md) · [Download the JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/tag/v0.7.1)
+[中文](README.md) · [Latest published JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/latest)
 
 Install on the client with Minecraft 1.21.1, NeoForge 21.1.248 and Java 21. Close the game, remove older assistant JARs and put the new JAR in your instance’s `mods` folder.
 
 ## Look up a recipe without a key
 
 Type `/ai local recipe crafting table` or `/ds local held`. This read-only lookup stays private even with Public on. It disarms the next search and never falls back to an API or an action. The Public setting still applies to subsequent regular questions. For sharing, turn Search off, turn Public on and type `/ai recipe crafting table`.
+
+## Crafting guide
+
+Press **T** and click **Recipes**. Search part of a name or registry ID, or select **Held**. Use the mouse wheel or page arrows to browse. Enter opens the first result on the current page. Close the guide to return to the same results.
+
+| Goal | Private command |
+| --- | --- |
+| Scale a recipe to 65 torches | `/ai local plan 65 torch` |
+| Open an interactive diagram for 17 pistons | `/ai local view 17 piston` |
+| See the grid in chat | `/ds local grid diamond pickaxe` |
+| Choose the second stick recipe | `/ai local plan 12 stick #2` |
+| Look up outputs using the held item | `/ai local uses held` |
+| Group by output mod | `/ai local uses iron ingot @*` |
+| Filter outputs by mod ID | `/ai local uses minecraft:iron_ingot @create` |
+
+Click a grid slot to open its ingredient recipe with the required quantity, up to 12 levels deep. The upper-left arrow goes back. Click a material row to cycle alternatives, right-click to reverse. Top-right arrows switch plans. Adjust the target by 1 or hold Shift for 64. Targets range from 1 to 9999. With four torches per craft, a target of 65 takes 17 crafts and yields 68.
+
+The guide counts gross inputs for one standard shaped or shapeless crafting step. It does not inspect inventory, subtract returned containers or craft items. Uses checks default item states against synced ingredients and groups by output ID, five per page. Click a number to see recipes, or append `#2` for the second page. Special components, machine recipes and dynamic results may be missing. Try `/ai local recipe <ID>` for available details. Keep the `local` prefix to avoid sending a regular question or web search.
 
 ## Ask your first question
 

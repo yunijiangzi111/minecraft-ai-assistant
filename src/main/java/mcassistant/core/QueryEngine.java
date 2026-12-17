@@ -5,6 +5,7 @@ import static mcassistant.core.Messages.tr;
 import mcassistant.core.local.LocalAnswer;
 import mcassistant.core.local.LocalAnswerProvider;
 import mcassistant.core.local.PresetCatalog;
+import mcassistant.core.local.RecipeQuery;
 
 import java.util.List;
 import java.util.Objects;
@@ -34,6 +35,12 @@ public final class QueryEngine {
     private final Executor clientThread;
 
     private LocalAnswerProvider localProvider = question -> null;
+    private Consumer<List<RecipeQuery.Link>> recipeLinks = links -> {};
+
+    public void setRecipeLinks(Consumer<List<RecipeQuery.Link>> links) {
+        recipeLinks = links;
+    }
+
     private Consumer<String> commandRunner = command -> {
     };
 
@@ -132,14 +139,20 @@ public final class QueryEngine {
         }
         // An explicit command may itself contain words like "recipe". Preserve its arguments.
         boolean explicit = CommandRequest.explicit(question) != null;
-        LocalAnswer local = explicit ? null : localProvider.answer(question);
+        LocalAnswer local = explicit ? null
+                : localOnly ? localProvider.answerPrivate(question) : localProvider.answer(question);
         if (local != null) {
             answerLocal(question, local, key, searchKey, !localOnly && publicAnswers);
+            if (localOnly && local.isAvailable() && !local.links().isEmpty()) {
+                var safe = local.links().stream().filter(link -> !link.query().command().isEmpty()
+                        && !Redactor.hasSensitive(link.query().command(), key, searchKey)).toList();
+                if (!safe.isEmpty()) recipeLinks.accept(safe);
+            }
             return;
         }
         if (localOnly) {
-            localChat.accept(tr("[AI 本地] 仅支持主手和配方查询。未联网，未公开。试试 /ai local 配方 工作台",
-                    "[AI Local] Only held items and recipes are supported. Nothing sent. Try /ai local recipe crafting table."));
+            localChat.accept(tr("[AI 本地] 支持主手、配方、材料、摆法和用途。未联网，未公开。输入 /ai local 查看示例",
+                    "[AI Local] Try held, recipe, plan, grid or uses. Nothing sent. See /ai local for examples."));
             return;
         }
         LevelProposal.Intent intent = explicit ? null : LevelProposal.identify(question);
