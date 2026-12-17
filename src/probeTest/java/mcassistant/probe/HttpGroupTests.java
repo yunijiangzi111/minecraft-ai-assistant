@@ -64,18 +64,22 @@ public final class HttpGroupTests {
         int port = server.getAddress().getPort();
         String base = "http://127.0.0.1:" + port;
 
-        ChatApiClient client = new ChatApiClient(HttpClient.newBuilder()
+        try (HttpClient http = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .build(), Duration.ofMillis(400), true);
-
-        try {
+                .build()) {
+            // A cold Windows runner can take longer than the deliberate timeout case to start HTTP.
+            ChatApiClient client = new ChatApiClient(http, Duration.ofSeconds(5), true);
             ApiResult ok = client.ask(base + "/ok", "test-model", KEY, "测试问题");
             checks.equal(ApiOutcome.SUCCESS, ok.outcome(), "200 正常响应应成功");
             checks.equal("模型回答", ok.answer(), "应解析出回答正文");
             checks.equal("POST", method.get(), "应使用 POST");
             checks.equal("Bearer " + KEY, authorization.get(), "认证应走 Authorization 头");
             checks.notContains(uri.get(), KEY, "URL 不应包含 Key");
-            JsonObject requestJson = JsonParser.parseString(body.get()).getAsJsonObject();
+            String captured = body.get();
+            if (captured == null) {
+                throw new AssertionError("Loopback server received no request body: " + ok.outcome());
+            }
+            JsonObject requestJson = JsonParser.parseString(captured).getAsJsonObject();
             checks.equal(2, requestJson.size(), "请求体只应有 model 与 messages");
             checks.isTrue(requestJson.has("model"), "请求体应含 model");
             checks.isTrue(requestJson.has("messages"), "请求体应含 messages");
@@ -118,7 +122,8 @@ public final class HttpGroupTests {
                     "坏 JSON 应映射为响应格式无法识别");
             checks.equal(ApiOutcome.INVALID_RESPONSE, client.ask(base + "/empty", "test-model", KEY, "测试").outcome(),
                     "空回答应映射为响应格式无法识别");
-            checks.equal(ApiOutcome.TIMEOUT, client.ask(base + "/slow", "test-model", KEY, "测试").outcome(),
+            ChatApiClient shortDeadline = new ChatApiClient(http, Duration.ofMillis(400), true);
+            checks.equal(ApiOutcome.TIMEOUT, shortDeadline.ask(base + "/slow", "test-model", KEY, "测试").outcome(),
                     "超时应映射为请求超时");
 
             checks.equal(ApiOutcome.NOT_CONFIGURED, client.ask("http://example.com/x", "test-model", KEY, "测试").outcome(),

@@ -48,7 +48,7 @@ public final class SearchGroupTests {
                 .connectTimeout(Duration.ofSeconds(2))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
-        return new SearchApiClient(http, Duration.ofMillis(500),
+        return new SearchApiClient(http, Duration.ofSeconds(5),
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/search");
     }
 
@@ -81,7 +81,7 @@ public final class SearchGroupTests {
             SearchResult result = clientFor(server).search(SEARCH_KEY, "minecraft 红石");
             checks.equal(SearchStatus.SUCCESS, result.status(), "搜索应成功");
             checks.equal(1, result.hits().size(), "应解析出 1 条结果");
-            checks.equal("A", result.hits().get(0).title(), "应解析标题");
+            checks.equal("A", result.hits().isEmpty() ? null : result.hits().getFirst().title(), "应解析标题");
             checks.equal("Bearer " + SEARCH_KEY, auth.get(), "认证走 Authorization 头");
             String requestBody = body.get() == null ? "" : body.get();
             checks.contains(requestBody, "\"query\":\"minecraft 红石\"", "请求体应带本次关键词");
