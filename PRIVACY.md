@@ -1,4 +1,4 @@
-# 数据流与本地存储 · 0.7.2
+# 数据流与本地存储 · 0.7.3
 
 [English](#english)
 
@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | `/ai local 配方 工作台` | 不发送问题和答案。仅使用游戏已同步的信息 | 仅本机显示，关闭下一次搜索 |
 | 聊天栏「配方」、图解、材料与用途 | 在本机筛选注册名和 ID，按需读取主手物品类型与已同步配方。选中物品的 ID 和查询结果可能进入本地游戏日志 | 仅本机显示，不扫描库存，不发送模型或搜索请求 |
+| 缺料按钮、缺料指令和已识别的缺料问法 | 按需检查主背包和快捷栏里可用于当前方案的数量，不读取装备、副手、箱子或嵌套存储。图解核对模式定期更新，聊天输出可能留在本机日志 | 仅本机，不公开，不发给模型或搜索 |
+| 工序、JEI 跳转 | 读取已同步配方。点击 JEI 时把所选物品的默认状态及配方或用途选择交给本机 JEI。第三方模组另有自己的行为 | 仅本机。直接打开界面按钮不提交普通问题 |
 | 关闭搜索的普通本地查询 | 开启公开问答时发送原问题、物品名、数量或配方等结果，可能包含自定义物品名 | 当前游戏普通聊天 |
 | 普通模型问答和操作规划 | 模型 ID、系统提示、本次问题、匹配的物品与配方、相关模组版本。可能包括可用命令列表、选中命令的语法及工具定义 | 当前选择的模型端点。工具查询、格式纠正或兼容回退可能产生多次请求 |
 | 单次联网搜索 | 本次关键词、结果数上限 5。若配置了模型，总结请求还包含关键词、结果标题、摘要和来源链接 | DeepSeek Search 使用单独的搜索 Key。总结另发给当前模型，可能分别计费 |
@@ -28,7 +30,9 @@
 | Action | Data and destination |
 | --- | --- |
 | Recipes browser, views, plans and uses | Filters registered names and IDs locally. Can read the main-hand item type and synced recipes. No inventory scan, model request or web search. Selected IDs and results may appear in local game logs. |
-| Local lookup without the local-only prefix | With Search off and Public on, the game server receives the question and result, possibly including a custom item name. |
+| Missing materials button, command or recognized question | Checks the main inventory and hotbar for matching inputs. Excludes armor, offhand, containers and nested storage. Updates while the comparison is open. Local game logs may contain results. No public chat, model or search. |
+| Processing and JEI | Uses synced recipes. Opening JEI passes the default item stack and input or output role to the local JEI runtime. Third-party mods have their own policies. |
+| Other local lookup without the local-only prefix | With Search off and Public on, the game server receives the question and result, possibly including a custom item name. |
 | Model chat and planning | The selected endpoint receives the model ID, instructions, question and possibly matching items, recipes, mod versions, available command names, selected syntax and tool definitions. Planning, format retries and fallback can cost extra. |
 | Web search | DeepSeek Search gets the query and result limit of five with its own key. The selected model may separately receive the query, titles, snippets and source URLs for a paid summary. |
 | Public chat | Players and servers can see and retain shared questions, replies, searches, sources, some proposals and status messages. Turning it off keeps unsent replies private. |

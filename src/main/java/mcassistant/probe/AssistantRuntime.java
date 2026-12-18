@@ -434,7 +434,7 @@ public final class AssistantRuntime {
     public void openRecipes(String draft) {
         Minecraft game = Minecraft.getInstance();
         if (game.player == null || game.level == null) return;
-        game.setScreen(new RecipeSearchScreen(draft, localKnowledge::findItems, query -> {
+        game.setScreen(new RecipeSearchScreen(draft, localKnowledge::findItems, localKnowledge::processes, query -> {
             searchFlow().invalidate();
             engine().submitLocal(query);
         }));

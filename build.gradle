@@ -2,7 +2,7 @@ import groovy.json.JsonSlurper
 
 plugins { id 'java' }
 
-version = '0.7.2'
+version = '0.7.3'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
@@ -16,6 +16,16 @@ clientLibs.add(new File(libraries, 'net/minecraft/client/1.21.1-20240808.144430/
 def installedLibs = metadata.libraries.collect { it.downloads?.artifact?.path }
         .findAll().collect { new File(libraries, it) }.findAll { it.isFile() }
 sourceSets { probeTest }
+// Compile against the public JEI API when present. No JEI classes are copied into our JAR.
+def jeiApi = providers.gradleProperty('jeiApiJar').map { file(it) }.getOrElse(
+        new File(instance, 'mods/jei-1.21.1-neoforge-19.39.0.369.jar'))
+if (jeiApi.isFile()) {
+    sourceSets.main.java.srcDir 'src/jei/java'
+    dependencies { compileOnly files(jeiApi) }
+} else {
+    if (providers.gradleProperty('jeiApiJar').isPresent()) throw new GradleException('JEI API JAR not found')
+    logger.lifecycle('Building without the optional JEI integration. Set -PjeiApiJar to include it.')
+}
 dependencies {
     compileOnly files(clientLibs, installedLibs)
     probeTestImplementation sourceSets.main.output
@@ -42,6 +52,7 @@ tasks.register('verifyReleaseJar') {
     inputs.file(releaseJar)
     inputs.file(upstreamLicense)
     inputs.property('releaseVersion', releaseVersion)
+    inputs.property('jeiBridge', jeiApi.isFile())
     doLast {
         new java.util.zip.ZipFile(releaseJar.get().asFile).withCloseable { zip ->
             def names = zip.entries().toList().findAll { !it.directory }*.name
@@ -50,11 +61,13 @@ tasks.register('verifyReleaseJar') {
                 'META-INF/licenses/ChatCmd-LICENSE-MIT.txt', 'META-INF/neoforge.mods.toml',
                 'assets/mcassistant_probe/lang/zh_cn.json', 'assets/mcassistant_probe/lang/en_us.json'
             ]
+            assert names.contains('mcassistant/compat/JeiBridge.class') == jeiApi.isFile()
             assert names.toSet().size() == names.size() : 'Duplicate JAR entry'
             assert names.containsAll(resources + [
                 'mcassistant/probe/AssistantProbe.class', 'mcassistant/probe/RecipeGuide.class',
                 'mcassistant/core/local/CraftPlan.class', 'mcassistant/core/local/RecipeQuery.class',
-                'mcassistant/ui/CraftingScreen.class'
+                'mcassistant/ui/CraftingScreen.class', 'mcassistant/core/local/StockPlan.class',
+                'mcassistant/core/local/CreateProcess.class', 'mcassistant/probe/MachineGuide.class'
             ])
             def unexpected = names.findAll { !(it in resources || it ==~ /mcassistant\/[\w$\/]+\.class/) }
             assert unexpected.empty : "Unexpected release files: $unexpected"

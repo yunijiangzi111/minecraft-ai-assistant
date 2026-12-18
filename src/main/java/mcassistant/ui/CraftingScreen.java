@@ -3,6 +3,8 @@ package mcassistant.ui;
 import static mcassistant.ui.UiText.tr;
 
 import mcassistant.core.local.CraftPlan;
+import mcassistant.core.local.StockPlan;
+import mcassistant.probe.InventoryCheck;
 import mcassistant.core.local.RecipeQuery;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -14,7 +16,7 @@ import java.util.List;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
-/** A read-only, single-step crafting reference. No interaction with inventory or server menus. */
+/** Read-only reference. The inventory comparison is opt-in and scoped to this screen. */
 public final class CraftingScreen extends GuidePanel {
     public record Plans(int size, IntFunction<Layout> at) {}
 
@@ -34,6 +36,8 @@ public final class CraftingScreen extends GuidePanel {
     private CraftPlan<Ingredient> plan;
     private final int[] options = new int[9];
     private int errorTicks;
+    private StockPlan stock;
+    private int refreshTicks;
     private String notice = "";
 
     public CraftingScreen(Layout layout, int amount, int page, Plans plans, Function<Item, Plans> lookup) {
@@ -72,14 +76,32 @@ public final class CraftingScreen extends GuidePanel {
                 rebuildWidgets();
             });
         }
+        control(185, 46, 59, stock == null ? tr("查缺料", "Missing") : tr("看用量", "Totals"),
+                tr("仅本机核对主背包与快捷栏，替代品合并计算，不计容器返还",
+                        "Check inventory and hotbar privately. Alternatives count together. No returns."), () -> {
+                    if (stock == null) refreshStock();
+                    else stock = null;
+                    rebuildWidgets();
+                });
         control(57, 190, "-", tr("减少 1，按住 Shift 减少 64", "Subtract 1, hold Shift for 64"), () -> adjust(-1));
         control(118, 190, "+", tr("增加 1，按住 Shift 增加 64", "Add 1, hold Shift for 64"), () -> adjust(1));
+    }
+
+    private void refreshStock() {
+        try {
+            stock = InventoryCheck.read(plan);
+            refreshTicks = 10;
+        } catch (RuntimeException unreadable) {
+            stock = null;
+            warn(tr("无法核对背包", "Inventory unavailable"));
+        }
     }
 
     private void adjust(int direction) {
         amount = Math.clamp(amount + direction * (hasShiftDown() ? 64 : 1), 1, RecipeQuery.MAX_AMOUNT);
         plan = layout.calculate(amount);
         errorTicks = 0;
+        if (stock != null) refreshStock();
     }
 
     private void switchTo(int next) {
@@ -94,6 +116,7 @@ public final class CraftingScreen extends GuidePanel {
         }
         page = next;
         first = errorTicks = 0;
+        if (stock != null) refreshStock();
         java.util.Arrays.fill(options, 0);
         rebuildWidgets();
     }
@@ -133,6 +156,10 @@ public final class CraftingScreen extends GuidePanel {
     public void tick() {
         if (errorTicks > 0) errorTicks--;
         if (minecraft.level == null || minecraft.player == null) onClose();
+        else if (stock != null && --refreshTicks <= 0) {
+            refreshStock();
+            if (stock == null) rebuildWidgets();
+        }
     }
 
     @Override
@@ -159,7 +186,7 @@ public final class CraftingScreen extends GuidePanel {
         text(g, tr("每次产出 ", "Per craft  ") + result.getCount() + tr("  /  仅本机", "  /  Local"), start + 32, 25, MUTED);
         if (plans.size() > 1) centered(g, page + "/" + plans.size(), 233, 18, GOLD);
         text(g, layout.width() == 0 ? tr("无序合成", "Shapeless") : tr("工作台摆法", "Crafting grid"), 14, 51, MINT);
-        text(g, tr("材料清单", "Materials"), 126, 51, MINT);
+        text(g, stock == null ? tr("材料清单", "Materials") : tr("背包缺口", "Shortfall"), 126, 51, MINT);
         if (plan.materials().size() > PER_PAGE) {
             text(g, first == 0 ? "1/2" : "2/2", 250, 51, MUTED);
         }
@@ -188,25 +215,40 @@ public final class CraftingScreen extends GuidePanel {
             rect(g, 125, sy + 1, 19, 19, 0xff3a4d52);
             g.renderItem(icon, left + 126, top + sy + 2);
             int count = material.ingredient().getItems().length;
-            String qty = "×" + material.required();
+            int missing = stock == null ? -1 : stock.missing().get(k);
+            String qty = stock == null ? "×" + material.required()
+                    : missing == 0 ? tr("已齐", "Ready") : tr("缺 ", "−") + missing;
             int end = 290 - font.width(qty);
-            String suffix = count > 1 ? "  " + (options[k] + 1) + "/" + count : "";
+            String suffix = count > 1 ? (stock == null ? "  " + (options[k] + 1) + "/" + count
+                    : tr(" 等" + count + "种", " +" + (count - 1))) : "";
+            if (end - 153 - font.width(suffix) < 30) suffix = "";
             String name = fit(icon.getHoverName().getString(), end - 153 - font.width(suffix));
             text(g, name, 148, sy + 6, PAPER);
             text(g, suffix, 148 + font.width(name), sy + 6, MINT);
-            text(g, qty, end, sy + 6, GOLD);
-            if (index == k && (x < 146 || name.endsWith("…"))) hovered = icon;
+            text(g, qty, end, sy + 6, missing == 0 ? MINT : missing > 0 ? 0xffffad8a : GOLD);
+            if (stock != null) {
+                int filled = (material.required() - missing) * 141 / material.required();
+                rect(g, 148, sy + 18, 141, 1, EDGE);
+                if (filled > 0) rect(g, 148, sy + 18, filled, 1, MINT);
+            }
+            if (stock != null && index == k && x >= 146) {
+                int have = material.required() - missing;
+                setTooltipForNextRenderPass(Component.literal(icon.getHoverName().getString()
+                        + tr("  ·  已分配 ", "  ·  Allocated ") + have + "/" + material.required()
+                        + (count > 1 ? tr("（含替代品）", " (incl. alternatives)") : "")));
+            } else if (index == k && (x < 146 || name.endsWith("…"))) hovered = icon;
         }
         if (plan.materials().size() - first < PER_PAGE) {
             boolean optionsAvailable = plan.materials().stream().anyMatch(m -> m.ingredient().getItems().length > 1);
             String tip = optionsAvailable ? tr("点格子查配方，点清单换材料", "Grid: recipe  /  Row: swap")
                     : tr("点击格子查看材料配方", "Click grid to inspect an item");
-            text(g, tip, 126, 163, MUTED);
+            text(g, stock == null ? tip : tr("已合计可替换的材料", "Includes alternatives"), 126, 163, MUTED);
         }
         text(g, tr("目标", "Target"), 14, 195, MUTED);
         centered(g, Integer.toString(amount), 97, 195, PAPER);
         String total = tr("产出 ", "Total ") + plan.produced();
         if (plan.produced() > amount) total += tr("   多做 ", "   Extra ") + (plan.produced() - amount);
+        if (stock != null) total = tr("背包可做 ", "Ready ") + stock.readyCrafts() + "/" + plan.crafts() + tr(" 次", " crafts");
         if (errorTicks > 0) total = notice;
         text(g, total, 294 - font.width(total), 195, errorTicks > 0 ? GOLD : MINT);
         if (!hovered.isEmpty()) g.renderTooltip(font, hovered, mouseX, mouseY);

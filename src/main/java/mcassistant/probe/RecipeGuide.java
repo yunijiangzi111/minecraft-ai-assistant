@@ -52,9 +52,14 @@ final class RecipeGuide {
     }
 
     LocalAnswer plan(Item target, RecipeQuery query, Function<Item, List<RecipeMatch>> recipes) {
-        var choices = plans(recipes.apply(target));
+        var matches = recipes.apply(target);
+        var choices = plans(matches);
         String id = itemId(target);
+        if (query.kind() == Kind.PROCESS) return MachineGuide.explain(target, query, matches);
         if (choices.size() == 0) {
+            if (query.kind() == Kind.VIEW && MachineGuide.supported(matches)) {
+                return MachineGuide.explain(target, new RecipeQuery(Kind.PROCESS, id, query.amount(), 1), matches);
+            }
             return new LocalAnswer(List.of(displayName(target) + tr(" 没有可换算的普通工作台配方。机器加工和动态配方请查原配方。",
                     " has no standard crafting plan. Check recipes for machine or dynamic outputs.")), null,
                     List.of(new Link(tr("查看配方", "Recipes"), new RecipeQuery(Kind.RECIPE, id, 1, 1))));
@@ -62,13 +67,27 @@ final class RecipeGuide {
         if (query.page() > choices.size()) return outOfRange(choices.size());
         List<Link> links = navigation(query, id, choices.size());
         links.add(new Link(tr("查用途", "Uses"), new RecipeQuery(Kind.USES, id, 1, 1)));
+        if (RecipeViewer.available()) links.add(new Link("JEI", new RecipeQuery(Kind.JEI, id, 1, 1)));
+        if (MachineGuide.supported(matches)) links.add(MachineGuide.link(id, query.amount()));
         List<String> lines = new ArrayList<>();
         lines.add(displayName(target) + " ×" + query.amount() + tr("  ·  方案 ", "  ·  Plan ")
                 + query.page() + "/" + choices.size());
         try {
             var layout = choices.at().apply(query.page());
             var plan = layout.calculate(query.amount());
-            if (query.kind() == Kind.VIEW) {
+            if (query.kind() == Kind.STOCK) {
+                var stock = InventoryCheck.read(plan);
+                lines.add(tr("背包可做 ", "Inventory covers ") + stock.readyCrafts() + "/" + plan.crafts()
+                        + tr(" 次  ·  只看主背包和快捷栏，不计返还", " crafts  ·  Main inventory and hotbar, no returns"));
+                for (int i = 0; i < plan.materials().size(); i++) {
+                    var material = plan.materials().get(i);
+                    int missing = stock.missing().get(i);
+                    lines.add((missing == 0 ? tr("已齐", "Ready") : tr("缺 ", "Need ") + missing)
+                            + "  " + LocalKnowledge.describeIngredient(material.ingredient(), false)
+                            + "  " + (material.required() - missing) + "/" + material.required());
+                }
+                links.addFirst(new Link(tr("看图", "View"), new RecipeQuery(Kind.VIEW, id, query.amount(), query.page())));
+            } else if (query.kind() == Kind.VIEW) {
                 links.addFirst(new Link(tr("材料清单", "Materials"), new RecipeQuery(Kind.PLAN, id, query.amount(), query.page())));
                 Minecraft game = Minecraft.getInstance();
                 var world = game.level;
@@ -85,6 +104,8 @@ final class RecipeGuide {
                 appendPlan(lines, layout, plan, query.amount());
                 links.addFirst(new Link(tr("看图", "View"), new RecipeQuery(Kind.VIEW, id, query.amount(), query.page())));
             }
+            links.addFirst(new Link(query.kind() == Kind.STOCK ? tr("重算", "Recheck") : tr("查缺料", "Missing"),
+                    new RecipeQuery(Kind.STOCK, id, query.amount(), query.page())));
         } catch (RuntimeException e) {
             // A custom ingredient may not expose a stable list, or may have its own count semantics.
             lines.subList(1, lines.size()).clear();
@@ -227,12 +248,13 @@ final class RecipeGuide {
             lines.add(tr("按默认状态匹配，点编号查产物配方", "Default item state. Pick a number for recipes."));
         }
         links.addAll(navigation(query, id, pages));
+        if (RecipeViewer.available()) links.add(new Link("JEI", new RecipeQuery(Kind.JEI_USES, id, 1, 1)));
         if (!byMod && counts.size() > 1) links.add(mods);
         if (!filter.isEmpty()) links.add(all);
         return new LocalAnswer(lines, null, links);
     }
 
-    private static List<Link> navigation(RecipeQuery query, String id, int pages) {
+    static List<Link> navigation(RecipeQuery query, String id, int pages) {
         boolean plan = query.kind() != Kind.USES;
         List<Link> links = new ArrayList<>();
         if (query.page() > 1) {
@@ -246,7 +268,7 @@ final class RecipeGuide {
         return links;
     }
 
-    private static LocalAnswer outOfRange(int pages) {
+    static LocalAnswer outOfRange(int pages) {
         return LocalAnswer.unavailable(tr("序号超出范围，可选 #1 至 #", "Out of range. Choose #1 to #") + pages);
     }
 }

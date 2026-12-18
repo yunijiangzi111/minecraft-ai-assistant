@@ -1,4 +1,4 @@
-# Minecraft AI Assistant 0.7.2
+# Minecraft AI Assistant 0.7.3
 
 [中文](README.md) · [Latest published JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/latest)
 
@@ -7,6 +7,17 @@ Install on the client with Minecraft 1.21.1, NeoForge 21.1.248 and Java 21. Clos
 ## Look up a recipe without a key
 
 Type `/ai local recipe crafting table` or `/ds local held`. This read-only lookup stays private even with Public on. It disarms the next search and never falls back to an API or an action. The Public setting still applies to subsequent regular questions. For sharing, turn Search off, turn Public on and type `/ai recipe crafting table`.
+
+## Missing materials, Create and JEI
+
+- Try `/ai missing 65 torch`. In **Recipes → View**, click **Missing** for a live comparison. Six coal, four charcoal and seven sticks cover 7 of the 17 crafts required. You still need 7 more coal or charcoal and 10 sticks. Each item can fill only one requirement, including when tags overlap.
+- Try `/ai process 17 create:brass_ingot`. In **Recipes → Steps**, adjust the target to see equipment, heat, fluid quantities, inputs, byproducts or assembly loops as available. Switch to **Crafting** when the item also has a crafting recipe. Append `#2` in chat to select another process.
+- Try `/ai process 10 create:precision_mechanism`. For a five-loop recipe with an 80% success chance, each of the three supplied components is needed 50 times across ten attempts. Random outputs are never guaranteed. The displayed material budget covers attempts based on successful batch size.
+- With JEI ready, click **JEI** on a search result for recipes, or Shift-click for uses. In chat use `/ai local jei held` or `/ai local jeiuses iron ingot`. JEI chooses the first category. Its own keys and transfer controls are unchanged.
+
+The missing-material command and the active Missing view check only your 36 inventory and hotbar slots. They exclude equipment, offhand, containers, nested storage and returns. The number of complete crafts is capped at the requested plan. Alternative icons represent a group. Hover over the row for allocated quantities. Existing finished items do not reduce the target.
+
+The shortcuts above stay private and disarm the next search when submitted as commands. For unrecognized questions use the `local` prefix to prevent model, search or public fallback. Create and JEI are optional. The reference versions are Create 6.0.10 and JEI 19.39.0.369 for Minecraft 1.21.1. The calculator covers synced primary item outputs. Special components, fluid-only outputs and dynamic variants can be unavailable. It does not simulate entire factories, throughput, stress or tool wear.
 
 ## Crafting guide
 
@@ -24,7 +35,7 @@ Press **T** and click **Recipes**. Search part of a name or registry ID, or sele
 
 Click a grid slot to open its ingredient recipe with the required quantity, up to 12 levels deep. The upper-left arrow goes back. Click a material row to cycle alternatives, right-click to reverse. Top-right arrows switch plans. Adjust the target by 1 or hold Shift for 64. Targets range from 1 to 9999. With four torches per craft, a target of 65 takes 17 crafts and yields 68.
 
-The guide counts gross inputs for one standard shaped or shapeless crafting step. It does not inspect inventory, subtract returned containers or craft items. Uses checks default item states against synced ingredients and groups by output ID, five per page. Click a number to see recipes, or append `#2` for the second page. Special components, machine recipes and dynamic results may be missing. Try `/ai local recipe <ID>` for available details. Keep the `local` prefix to avoid sending a regular question or web search.
+The guide counts gross inputs for one standard shaped or shapeless crafting step. Only the separate Missing check reads inventory. No items are moved or crafted. Uses checks default item states against synced ingredients and groups by output ID, five per page. Click a number to see recipes, or append `#2` for the second page. Special components, machine recipes and dynamic results may be missing. Try `/ai local recipe <ID>` for available details. Keep the `local` prefix to avoid sending a regular question or web search.
 
 ## Ask your first question
 
@@ -70,6 +81,8 @@ Click **Confirm** to submit an action or use `/ai cancel`. The server checks per
 The bundled **ChatCmd** shortcuts are separate. Most submit immediately. Try `#time day`, `#weather clear`, `#gamemode creative`, `#give diamond_sword 1`, `#locate village`, `#effect speed 2 30`, or `#enchant sharpness5`. Bulk removal and full resets require a second step. Review the warning, then use `#confirm` or `#cancel`. Type `##` to send a literal leading hash. The standalone ChatCmd mod, if installed, takes over this shortcut.
 
 ## Core tests on Windows
+
+The Gradle build uses JDK 21, Gradle 9.2.1 and a PCL 1.21.1 / NeoForge 21.1.248 installation. Use `gradle "-PinstanceDir=YOUR_INSTANCE" --offline clean build`. The official build compiles an optional plugin against `mods/jei-1.21.1-neoforge-19.39.0.369.jar`. Override this with `-PjeiApiJar=PATH`. With no default JAR or override, the build skips the JEI plugin. No third-party mod classes are bundled.
 
 With JDK 21 and Python 3.10+, run `python scripts/test-core.py` from the repository root. It verifies the SHA-256 of Gson 2.10.1 and JNA 5.14.0 from Maven Central. Pass a directory containing those JARs for offline use. [CI](https://github.com/yunijiangzi111/minecraft-ai-assistant/actions/workflows/core.yml) runs this suite on pushes to main and pull requests. It uses local HTTP fixtures and temporary Windows test credentials. It does not start Minecraft or verify the full game build.
 

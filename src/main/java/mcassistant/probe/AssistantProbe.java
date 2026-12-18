@@ -5,6 +5,8 @@ import mcassistant.chatcmd.ChatCmdBridge;
 import mcassistant.core.Messages;
 import mcassistant.ui.ChatToolbar;
 import mcassistant.ui.CraftingScreen;
+import mcassistant.ui.ProcessScreen;
+import mcassistant.ui.RecipeSearchScreen;
 import mcassistant.ui.SettingsScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -115,6 +117,7 @@ public final class AssistantProbe {
         runtime.invalidateLocalData();
         // An open guide holds a snapshot of the old recipes and their ingredients.
         Minecraft game = Minecraft.getInstance();
-        if (game.screen instanceof CraftingScreen) game.setScreen(null);
+        if (game.screen instanceof CraftingScreen || game.screen instanceof ProcessScreen
+                || game.screen instanceof RecipeSearchScreen) game.setScreen(null);
     }
 }

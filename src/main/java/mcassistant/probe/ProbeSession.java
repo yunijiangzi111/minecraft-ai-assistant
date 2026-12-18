@@ -5,6 +5,7 @@ import static mcassistant.core.Messages.tr;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import mcassistant.core.QueryEngine;
+import mcassistant.core.local.RecipeQuery;
 import mcassistant.ui.UiText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
@@ -109,6 +110,7 @@ public final class ProbeSession {
                 .then(Commands.argument("question", StringArgumentType.greedyString())
                         .executes(context -> {
                             String question = StringArgumentType.getString(context, "question");
+                            if (RecipeQuery.privateShortcut(question)) return localQuery(question);
                             if (runtime.searchFlow().enabled()) {
                                 runtime.engine().cancelPreset();
                                 runtime.searchFlow().submit(question, runtime.engine().publicAnswers());
@@ -133,6 +135,10 @@ public final class ProbeSession {
     }
 
     private static void recipeHelp() {
+        local(tr("/ai 缺料 65 火把  ·  /ai 工序 17 create:brass_ingot  ·  仅本机",
+                "/ai missing 65 torch  ·  /ai process 17 create:brass_ingot  ·  private"));
+        if (RecipeViewer.available()) local(tr("/ai local jei 主手  ·  /ai local jeiuses 铁锭",
+                "/ai local jei held  ·  /ai local jeiuses iron ingot"));
         local(tr("/ai local 材料 64 火把  ·  /ai local 图解 钻石镐",
                 "/ai local plan 64 torch  ·  /ai local view diamond pickaxe"));
         local(tr("/ai local 用途 铁锭 @*  ·  点「配方」查物品，命令末尾加 #2 翻页",

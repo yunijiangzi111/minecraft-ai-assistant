@@ -3,6 +3,7 @@ package mcassistant.ui;
 import static mcassistant.ui.UiText.tr;
 
 import mcassistant.core.local.ItemCatalog.Entry;
+import mcassistant.probe.RecipeViewer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
@@ -10,7 +11,9 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.client.gui.components.Tooltip;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
@@ -22,23 +25,30 @@ public final class RecipeSearchScreen extends GuidePanel {
     private final String draft;
     private final Function<String, List<Entry>> find;
     private final Consumer<String> submit;
+    private final Function<Item, ProcessScreen.Plans> processes;
+    private final ProcessScreen.Plans[] machines = new ProcessScreen.Plans[PER_PAGE];
     private final AbstractButton[] views = new AbstractButton[PER_PAGE], uses = new AbstractButton[PER_PAGE];
+    private final AbstractButton[] jei = new AbstractButton[PER_PAGE];
+    private int nameWidth;
     private final ItemStack[] icons = new ItemStack[PER_PAGE];
     private AbstractButton previous, next;
     private EditBox input;
     private List<Entry> items = List.of();
     private int page;
 
-    public RecipeSearchScreen(String draft, Function<String, List<Entry>> find, Consumer<String> submit) {
+    public RecipeSearchScreen(String draft, Function<String, List<Entry>> find,
+                              Function<Item, ProcessScreen.Plans> processes, Consumer<String> submit) {
         super(Component.literal(tr("本地配方", "Local recipes")));
         this.draft = draft;
         this.find = find;
         this.submit = submit;
+        this.processes = processes;
     }
 
     @Override
     protected void init() {
         super.init();
+        nameWidth = RecipeViewer.available() ? 116 : 155;
         String term = input == null ? "" : input.getValue();
         control(277, 9, "×", tr("返回聊天", "Return to chat"), this::onClose);
         input = addRenderableWidget(new EditBox(font, left + 13, top + 34, 225, 18,
@@ -57,7 +67,10 @@ public final class RecipeSearchScreen extends GuidePanel {
         for (int i = 0; i < PER_PAGE; i++) {
             int row = i;
             int y = 61 + i * 25;
-            views[i] = control(201, y, 44, tr("图解", "View"), tr("查看工作台摆法", "View crafting grid"),
+            jei[i] = nameWidth == 155 ? null : control(161, y, 35, "JEI",
+                    tr("在 JEI 查配方，按住 Shift 查用途", "Open JEI recipes, hold Shift for uses"),
+                    () -> RecipeViewer.open(icons[row], hasShiftDown()));
+            views[i] = control(201, y, 44, tr("图解", "View"), tr("查看工作台摆法或机械动力工序", "Show crafting grid or Create process"),
                     () -> select(row, true));
             uses[i] = control(250, y, 44, tr("用途", "Uses"), tr("在聊天栏列出用途", "List uses in chat"),
                     () -> select(row, false));
@@ -84,14 +97,22 @@ public final class RecipeSearchScreen extends GuidePanel {
         for (int i = 0; i < PER_PAGE; i++) {
             int position = page * PER_PAGE + i;
             views[i].visible = uses[i].visible = position < items.size();
+            if (jei[i] != null) jei[i].visible = views[i].visible;
             icons[i] = ItemStack.EMPTY;
+            machines[i] = null;
             if (views[i].visible) {
                 try {
                     var id = ResourceLocation.parse(items.get(position).id());
                     icons[i] = BuiltInRegistries.ITEM.get(id).getDefaultInstance();
+                    machines[i] = processes.apply(icons[i].getItem());
                 } catch (RuntimeException ignored) {
                     // Some modded items need extra state for a default stack. Keep ID lookup available.
                 }
+                boolean machine = machines[i] != null;
+                views[i].setMessage(Component.literal(machine ? tr("工序", "Steps") : tr("图解", "View")));
+                views[i].setTooltip(Tooltip.create(Component.literal(machine
+                        ? tr("查看加工步骤和用量", "Show processing steps and quantities")
+                        : tr("查看工作台摆法", "Show crafting grid"))));
             }
         }
     }
@@ -99,7 +120,19 @@ public final class RecipeSearchScreen extends GuidePanel {
     private void select(int row, boolean view) {
         int index = page * PER_PAGE + row;
         if (index >= items.size()) return;
-        submit.accept((view ? tr("图解 ", "view ") : tr("用途 ", "uses ")) + items.get(index).id());
+        if (view && machines[row] != null) {
+            String id = items.get(index).id();
+            minecraft.setScreen(new ProcessScreen(this, icons[row], machines[row], amount -> {
+                minecraft.setScreen(this);
+                send(tr("图解 ", "view ") + amount + " " + id);
+            }));
+            return;
+        }
+        send((view ? tr("图解 ", "view ") : tr("用途 ", "uses ")) + items.get(index).id());
+    }
+
+    private void send(String query) {
+        submit.accept(query);
         // Successful views replace this screen on the next client task. Otherwise show chat feedback.
         minecraft.tell(() -> {
             if (minecraft.screen == this) onClose();
@@ -117,7 +150,7 @@ public final class RecipeSearchScreen extends GuidePanel {
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
-        if (button == 0 && inside((int) x - left, (int) y - top, 12, 59, 186, PER_PAGE * 25)) {
+        if (button == 0 && inside((int) x - left, (int) y - top, 12, 59, nameWidth + 31, PER_PAGE * 25)) {
             int row = ((int) y - top - 59) / 25;
             if (views[row].visible) {
                 select(row, true);
@@ -150,10 +183,10 @@ public final class RecipeSearchScreen extends GuidePanel {
             rect(g, 12, y, W - 24, 23, inside(mx - left, my - top, 12, y, W - 24, 23) ? 0xff30594f : 0xff20353a);
             rect(g, 14, y + 1, 21, 21, 0xff3a4d52);
             g.renderItem(icons[i], left + 17, top + y + 3);
-            text(g, fit(entry.name(), 155), 40, y + 2, PAPER);
-            text(g, fit(entry.id(), 155), 40, y + 13, MUTED);
-            if (inside(mx - left, my - top, 12, y, 186, 23)
-                    && (font.width(entry.id()) > 155 || font.width(entry.name()) > 155)) {
+            text(g, fit(entry.name(), nameWidth), 40, y + 2, PAPER);
+            text(g, fit(entry.id(), nameWidth), 40, y + 13, MUTED);
+            if (inside(mx - left, my - top, 12, y, nameWidth + 31, 23)
+                    && (font.width(entry.id()) > nameWidth || font.width(entry.name()) > nameWidth)) {
                 setTooltipForNextRenderPass(Component.literal(entry.name() + "\n" + entry.id()));
             }
         }

@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
 /**
  * 本地数据：主手物品，以及主手或指定物品的运行时配方。
  *
- * <p>只读玩家自己主手那一格，不碰背包、坐标、私聊或存档路径。主手信息每次实时读取。
+ * <p>仅显式缺料核对读取主背包和快捷栏。主手信息实时读取。不采集坐标、私聊或存档路径。
  * 配方按产物建立索引，配方同步或离开世界后作废。
  */
 public final class LocalKnowledge implements LocalAnswerProvider {
@@ -90,9 +90,11 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         if (game.player == null || game.level == null || connection == null) {
             return LocalAnswer.unavailable(tr("请先进入世界", "Join a world first."));
         }
-        Function<Item, LocalAnswer> lookup = item -> query.kind() == RecipeQuery.Kind.USES
-                ? guide.uses(game, connection, item, query)
-                : guide.plan(item, query, input -> recipesFor(game, connection, input));
+        Function<Item, LocalAnswer> lookup = item -> switch (query.kind()) {
+            case JEI, JEI_USES -> RecipeViewer.fromChat(item, query.kind() == RecipeQuery.Kind.JEI_USES);
+            case USES -> guide.uses(game, connection, item, query);
+            default -> guide.plan(item, query, input -> recipesFor(game, connection, input));
+        };
         if (query.held()) {
             ItemStack held = game.player.getMainHandItem();
             if (held.isEmpty()) return LocalAnswer.unavailable(tr("主手没有物品", "Your main hand is empty."));
@@ -169,6 +171,14 @@ public final class LocalKnowledge implements LocalAnswerProvider {
     List<ItemCatalog.Entry> findItems(String term) {
         indexNames();
         return catalog.find(term);
+    }
+
+    mcassistant.ui.ProcessScreen.Plans processes(Item item) {
+        var game = Minecraft.getInstance();
+        var connection = game.getConnection();
+        if (game.level == null || connection == null) return null;
+        List<RecipeMatch> matches = recipesFor(game, connection, item);
+        return MachineGuide.plans(item, matches);
     }
 
     private List<ResourceLocation> lookupNames(String target) {
@@ -300,7 +310,9 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         if (matches.stream().anyMatch(RecipeGuide::standardCraft)) {
             links.add(new RecipeQuery.Link(tr("看图", "View"), new RecipeQuery(RecipeQuery.Kind.VIEW, id, 1, 1)));
         }
+        if (MachineGuide.supported(matches)) links.add(MachineGuide.link(id, 1));
         links.add(new RecipeQuery.Link(tr("查用途", "Uses"), new RecipeQuery(RecipeQuery.Kind.USES, id, 1, 1)));
+        if (RecipeViewer.available()) links.add(new RecipeQuery.Link("JEI", new RecipeQuery(RecipeQuery.Kind.JEI, id, 1, 1)));
         return new LocalAnswer(lines, null, links);
     }
 

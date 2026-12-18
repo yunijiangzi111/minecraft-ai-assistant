@@ -10,18 +10,46 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
         this(kind, target, amount, page, "");
     }
 
-    public enum Kind { PLAN, VIEW, USES, RECIPE }
+    public enum Kind { PLAN, VIEW, STOCK, PROCESS, JEI, JEI_USES, USES, RECIPE }
     public static final int MAX_AMOUNT = 9999;
-    private static final Pattern COMMAND = Pattern.compile("(?i)(材料|摆法|用途|图解|plan|grid|uses|view)(?:\\s+(.*))?");
+    private static final Pattern COMMAND = Pattern.compile("(?i)(材料|摆法|用途|图解|缺料|工序|plan|grid|uses|view|missing|process|jei|jeiuses)(?:\\s+(.*))?");
     private static final Pattern PAGE = Pattern.compile("(?:^|\\s+)#(\\S*)$");
     private static final Pattern FILTER = Pattern.compile("(?:^|\\s+)@(\\S*)$");
     private static final Pattern AMOUNT = Pattern.compile("([0-9]+)\\s+(.+)");
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
+    private static final Pattern CRAFT_QUESTION = Pattern.compile(
+            "(?:(?:我想|我要|想要|想|要)?(?:做|制作|合成|加工)\\s*)?([0-9]++)\\s*"
+                    + "(?:[个支根块件把张份]\\s*)?([^，,。？！!?]+?)\\s*[，,]?\\s*"
+                    + "(还缺什么|还缺哪些材料|还缺多少材料|缺什么材料|还差什么|材料够吗|材料够不够|"
+                    + "需要什么材料|要多少材料|需要多少材料|怎么加工|如何加工|怎么量产)[？?。！!]*");
+
+    /** A narrow, deterministic grammar. Never guess at stack sizes or a replacement item. */
+    public static RecipeQuery natural(String text) {
+        if (text.length() > 200) return null;
+        var match = CRAFT_QUESTION.matcher(text.strip());
+        if (!match.matches()) return null;
+        String target = match.group(2).strip();
+        if (target.isEmpty() || target.startsWith("组")) return null;
+        Kind kind = switch (match.group(3)) {
+            case "怎么加工", "如何加工", "怎么量产" -> Kind.PROCESS;
+            case "需要什么材料", "要多少材料", "需要多少材料" -> Kind.PLAN;
+            default -> Kind.STOCK;
+        };
+        return new RecipeQuery(kind, target, number(match.group(1)), 1);
+    }
+
+    /** Even if 'local' is omitted, these requests never enter public chat, the model or search. */
+    public static boolean privateShortcut(String text) {
+        var query = parse(text);
+        return query != null && (query.kind == Kind.STOCK || query.kind == Kind.PROCESS
+                || query.kind == Kind.PLAN && natural(text) != null);
+    }
+
     /** Unknown verbs fall through to existing lookups. Malformed commands stay local. */
     public static RecipeQuery parse(String text) {
         var match = COMMAND.matcher(text.strip());
-        if (!match.matches()) return null;
+        if (!match.matches()) return natural(text);
         String verb = match.group(1);
         String target = match.group(2) == null ? "" : match.group(2).strip();
         int page = 1;
@@ -32,13 +60,18 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
         }
         Kind kind = verb.equals("用途") || verb.equalsIgnoreCase("uses") ? Kind.USES : Kind.PLAN;
         if (verb.equals("图解") || verb.equalsIgnoreCase("view")) kind = Kind.VIEW;
+        if (verb.equals("缺料") || verb.equalsIgnoreCase("missing")) kind = Kind.STOCK;
+        if (verb.equals("工序") || verb.equalsIgnoreCase("process")) kind = Kind.PROCESS;
+        if (verb.equalsIgnoreCase("jei")) kind = Kind.JEI;
+        if (verb.equalsIgnoreCase("jeiuses")) kind = Kind.JEI_USES;
         int amount = 1;
-        if (kind == Kind.VIEW || verb.equals("材料") || verb.equalsIgnoreCase("plan")) {
+        if (kind == Kind.VIEW || kind == Kind.STOCK || kind == Kind.PROCESS
+                || verb.equals("材料") || verb.equalsIgnoreCase("plan")) {
             var quantity = AMOUNT.matcher(target);
             if (quantity.matches()) {
                 amount = number(quantity.group(1));
                 target = quantity.group(2).strip();
-            } else if (kind != Kind.VIEW) {
+            } else if (kind == Kind.PLAN || target.matches("[0-9]+")) {
                 amount = 0;
             }
         }
@@ -67,6 +100,13 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
         }
         if (page < 1) return tr("序号从 #1 开始，例如 #2", "Use a positive number such as #2.");
         if (target.isBlank() || amount < 1 || amount > MAX_AMOUNT) {
+            if (kind == Kind.STOCK || kind == Kind.PROCESS) {
+                return tr("数量为 1–9999，例如 /ai 缺料 65 火把 或 /ai 工序 17 create:brass_ingot",
+                        "Use 1–9999 items. Try /ai missing 65 torch or /ai process 17 create:brass_ingot.");
+            }
+            if (kind == Kind.JEI || kind == Kind.JEI_USES) {
+                return tr("请输入 /ai local jei 物品名 或 /ai local jeiuses 主手", "Try /ai local jei torch or /ai local jeiuses held.");
+            }
             return kind == Kind.USES
                     ? tr("请输入 /ai local 用途 铁锭 或 /ai local 用途 主手", "Try /ai local uses iron ingot or /ai local uses held.")
                     : tr("数量范围 1–9999，例如 /ai local 材料 64 火把 或 /ai local 摆法 钻石镐",
@@ -81,6 +121,10 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
         String query = switch (kind) {
             case PLAN -> tr("材料 ", "plan ") + amount + " " + target + " #" + page;
             case VIEW -> tr("图解 ", "view ") + amount + " " + target + " #" + page;
+            case STOCK -> tr("缺料 ", "missing ") + amount + " " + target + " #" + page;
+            case PROCESS -> tr("工序 ", "process ") + amount + " " + target + " #" + page;
+            case JEI -> "jei " + target;
+            case JEI_USES -> "jeiuses " + target;
             case USES -> tr("用途 ", "uses ") + target + (namespace.isEmpty() ? "" : " @" + namespace) + " #" + page;
             case RECIPE -> tr("配方 ", "recipe ") + target;
         };
