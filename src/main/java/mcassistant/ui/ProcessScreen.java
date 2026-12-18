@@ -3,26 +3,30 @@ package mcassistant.ui;
 import static mcassistant.ui.UiText.tr;
 
 import mcassistant.core.ChatText;
-import mcassistant.core.local.RecipeQuery;
 import mcassistant.probe.RecipeViewer;
+import mcassistant.probe.SupplySheet;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
-import java.util.LinkedHashMap;
-import java.util.function.IntFunction;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 
 /** A quantity calculator for the active world's Create processing recipes. */
-public final class ProcessScreen extends GuidePanel {
+public final class ProcessScreen extends QuantityPanel {
     public record Grid(int width, int height, List<Ingredient> slots, int yield) {}
+    @FunctionalInterface
+    public interface Supplies {
+        SupplySheet read(int amount, int page, int confidence);
+    }
     public record Plans(int size, boolean hasCrafting, BiFunction<Integer, Integer, List<String>> describe,
-                        IntFunction<Grid> grid) {}
+                        Supplies supplies, IntFunction<Grid> grid) {}
     private record Row(FormattedCharSequence text, int group, boolean first) {}
 
     private static final int VISIBLE = 6;
@@ -34,7 +38,9 @@ public final class ProcessScreen extends GuidePanel {
     private String machine, source;
     private Grid grid;
     private final List<Ingredient> parts = new ArrayList<>();
-    private int amount = 1, page = 1, offset;
+    private int amount = 1, page = 1, offset, confidence = 95;
+    private boolean checking;
+    private SupplySheet sheet;
 
     public ProcessScreen(RecipeSearchScreen browser, ItemStack item, Plans plans, IntConsumer crafting) {
         super(Component.literal(tr("加工工序", "Processing")));
@@ -47,12 +53,48 @@ public final class ProcessScreen extends GuidePanel {
     @Override
     protected void init() {
         super.init();
+        rows.clear();
+        parts.clear();
+        if (checking) initSupplies();
+        else initProcess();
+        offset = Math.clamp(offset, 0, Math.max(0, rows.size() - visible()));
+        controls();
+    }
+
+    private int visible() {
+        return checking ? VISIBLE - 1 : VISIBLE;
+    }
+
+    private void initSupplies() {
+        grid = null;
+        if (sheet == null) sheet = plans.supplies().read(amount, page, confidence);
+        machine = tr("备料  ·  ", "Supplies  ·  ") + sheet.machine();
+        source = sheet.coverage();
+        if (RecipeViewer.available() && !sheet.parts().isEmpty())
+            source += tr("  ·  点图标查 JEI", "  ·  Icons: JEI");
+        for (int i = 0; i < sheet.parts().size(); i++) {
+            var part = sheet.parts().get(i);
+            rows.add(new Row(Component.literal(part.label()).getVisualOrderText(), i, true));
+        }
+        for (String extra : sheet.separate()) {
+            for (var line : font.split(Component.literal(ChatText.flatten(extra)), 251)) {
+                rows.add(new Row(line, -1, true));
+            }
+        }
+        if (sheet.probabilistic()) {
+            control(247, 48, 48, "≥" + confidence + "%", tr("切换目标达标概率：90%、95%、99%。按每次独立估算，不保底。",
+                    "Target chance: 90%, 95%, 99%. Independent rolls, no guarantee."), () -> {
+                confidence = confidence == 95 ? 99 : confidence == 99 ? 90 : 95;
+                refresh();
+            });
+        }
+    }
+
+    private void initProcess() {
         List<String> lines = plans.describe().apply(amount, page);
         machine = ChatText.flatten(lines.get(1));
         source = ChatText.flatten(lines.getLast());
-        rows.clear();
         grid = lines.size() > 3 ? plans.grid().apply(page) : null;
-        parts.clear();
         if (grid != null) {
             int batches = Math.ceilDiv(amount, grid.yield());
             var needs = new LinkedHashMap<Ingredient, Integer>();
@@ -76,27 +118,37 @@ public final class ProcessScreen extends GuidePanel {
             rows.add(new Row(Component.literal(tr("请在原配方中核对特殊材料。", "Check the original recipe."))
                     .getVisualOrderText(), 0, true));
         }
-        offset = Math.clamp(offset, 0, Math.max(0, rows.size() - VISIBLE));
+    }
+
+    private void controls() {
         control(13, 12, "<", tr("返回搜索结果", "Back to results"), this::onClose);
         control(277, 12, "×", tr("返回聊天", "Return to chat"), browser::onClose);
         if (plans.size() > 1) {
             control(195, 12, "<", tr("上一工序方案", "Previous process"), () -> change(-1)).active = page > 1;
             control(252, 12, ">", tr("下一工序方案", "Next process"), () -> change(1)).active = page < plans.size();
         }
-        control(57, 190, "-", tr("减少 1，按住 Shift 减少 64", "Subtract 1, hold Shift for 64"), () -> adjust(-1));
-        control(118, 190, "+", tr("增加 1，按住 Shift 增加 64", "Add 1, hold Shift for 64"), () -> adjust(1));
+        quantity(() -> amount, this::setAmount);
         if (RecipeViewer.available()) {
             control(256, 190, 40, "JEI", tr("在 JEI 中查看物品配方", "View item recipes in JEI"),
                     () -> RecipeViewer.open(item, false));
         }
-        if (plans.hasCrafting()) {
-            control(180, 190, 70, tr("工作台", "Crafting"), tr("按此目标查看工作台配方", "Crafting grid for this amount"),
+        control(143, 190, 54, checking ? tr("工序", "Process") : tr("备料", "Supplies"),
+                checking ? tr("返回工序步骤", "Back to steps")
+                        : tr("本机核对背包，概率产物按达标率估算", "Check inventory locally and plan chance outputs"),
+                () -> {
+                    checking = !checking;
+                    refresh();
+                });
+        if (checking) {
+            control(201, 190, 51, tr("重算", "Refresh"), tr("按当前背包重新核对", "Recheck current inventory"), this::refresh);
+        } else if (plans.hasCrafting()) {
+            control(201, 190, 51, tr("工作台", "Craft"), tr("按此目标查看工作台配方", "Crafting grid for this amount"),
                     () -> crafting.accept(amount));
         }
-        if (rows.size() > VISIBLE) {
-            control(275, 160, offset + VISIBLE < rows.size() ? ">" : "<",
+        if (rows.size() > visible()) {
+            control(275, 160, offset + visible() < rows.size() ? ">" : "<",
                     tr("滚轮浏览，点击翻页", "Scroll or click to page"), () -> {
-                        offset = offset + VISIBLE < rows.size() ? offset + VISIBLE : 0;
+                        offset = offset + visible() < rows.size() ? offset + visible() : 0;
                         rebuildWidgets();
                     });
         }
@@ -104,18 +156,23 @@ public final class ProcessScreen extends GuidePanel {
 
     private void change(int direction) {
         page = Math.clamp(page + direction, 1, plans.size());
+        refresh();
+    }
+
+    private void refresh() {
+        sheet = null;
         offset = 0;
         rebuildWidgets();
     }
 
-    private void adjust(int direction) {
-        amount = Math.clamp(amount + direction * (hasShiftDown() ? 64 : 1), 1, RecipeQuery.MAX_AMOUNT);
-        rebuildWidgets();
+    private void setAmount(int target) {
+        amount = target;
+        refresh();
     }
 
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
-        if (vertical == 0 || rows.size() <= VISIBLE || !inside((int) x - left, (int) y - top, 12, 45, 284, 132))
+        if (vertical == 0 || rows.size() <= visible() || !inside((int) x - left, (int) y - top, 12, 45, 284, 132))
             return false;
         offset += vertical > 0 ? -1 : 1;
         rebuildWidgets();
@@ -131,6 +188,58 @@ public final class ProcessScreen extends GuidePanel {
     @Override
     public void tick() {
         if (minecraft.level == null || minecraft.player == null) super.onClose();
+    }
+
+    @Override
+    protected boolean click(double x, double y, int button) {
+        if (button == 0 && checking && RecipeViewer.available()) {
+            int mx = (int) x - left, my = (int) y - top;
+            for (int i = 0; i < visible() && offset + i < rows.size(); i++) {
+                int index = rows.get(offset + i).group();
+                if (index >= 0 && inside(mx, my, 13, 70 + i * 18, 23, 17)) {
+                    var input = sheet.parts().get(index).ingredient().getItems()[0];
+                    RecipeViewer.open(input, hasShiftDown());
+                    return true;
+                }
+            }
+        }
+        return super.click(x, y, button);
+    }
+
+    private void renderSupplies(GuiGraphics g, int mx, int my) {
+        int width = sheet.probabilistic() ? 229 : 282;
+        rect(g, 13, 48, width, 19, 0xff3c4036);
+        text(g, fit(sheet.summary(), width - 12), 19, 53, GOLD);
+        if (inside(mx, my, 13, 48, width, 19)) setTooltipForNextRenderPass(Component.literal(sheet.summary()));
+        for (int i = 0; i < visible() && offset + i < rows.size(); i++) {
+            var row = rows.get(offset + i);
+            int y = 70 + i * 18;
+            rect(g, 13, y, 282, 17, 0xff20353a);
+            if (row.group() < 0) {
+                g.drawString(font, row.text(), left + 19, top + y + 4, GOLD, false);
+                continue;
+            }
+            var part = sheet.parts().get(row.group());
+            int color = part.missing() == 0 ? MINT : 0xffffac89;
+            var stack = part.ingredient().getItems()[0];
+            boolean icon = inside(mx, my, 13, y, 23, 17);
+            if (icon && RecipeViewer.available()) rect(g, 13, y, 23, 17, 0xff467869);
+            g.renderItem(stack, left + 17, top + y);
+            int statusX = 289 - font.width(part.status());
+            int amountX = Math.min(218, statusX - 9) - font.width(part.allocated());
+            String label = part.label();
+            text(g, fit(label, amountX - 45), 38, y + 4, PAPER);
+            text(g, part.allocated(), amountX, y + 4, MUTED);
+            text(g, part.status(), statusX, y + 4, color);
+            int bar = (int) (147L * (part.required() - part.missing()) / part.required());
+            rect(g, 38, y + 15, 147, 1, EDGE);
+            rect(g, 38, y + 15, bar, 1, MINT);
+            if (icon || (font.width(label) > amountX - 45 && inside(mx, my, 38, y, amountX - 45, 17))) {
+                String hint = icon && RecipeViewer.available() ? tr("\n点击查图示物品配方，Shift 点击查用途",
+                        "\nClick for displayed item recipes, Shift-click for uses") : "";
+                setTooltipForNextRenderPass(Component.literal(label + "\n" + part.allocated() + "  ·  " + part.status() + hint));
+            }
+        }
     }
 
     private void renderGrid(GuiGraphics g, int mx, int my) {
@@ -167,8 +276,9 @@ public final class ProcessScreen extends GuidePanel {
         }
         rect(g, 12, 42, W - 24, 1, EDGE);
         rect(g, 12, 182, W - 24, 1, EDGE);
+        if (checking) renderSupplies(g, mx - left, my - top);
         if (grid != null) renderGrid(g, mx - left, my - top);
-        for (int i = 0; i < VISIBLE && offset + i < rows.size(); i++) {
+        for (int i = 0; !checking && i < VISIBLE && offset + i < rows.size(); i++) {
             var row = rows.get(i + offset);
             int y = 49 + i * 18;
             if (grid != null) {
@@ -190,9 +300,11 @@ public final class ProcessScreen extends GuidePanel {
             }
             g.drawString(font, row.text(), left + 35, top + y + 4, summary ? GOLD : PAPER, false);
         }
-        text(g, fit(source, rows.size() > VISIBLE ? 253 : 281), 14, 166, MUTED);
-        if (inside(mx - left, my - top, 13, 161, 255, 16)) setTooltipForNextRenderPass(Component.literal(source));
+        text(g, fit(source, rows.size() > visible() ? 253 : 281), 14, 166, MUTED);
+        if (!source.isEmpty() && inside(mx - left, my - top, 13, 161, 255, 16)) {
+            setTooltipForNextRenderPass(Component.literal(checking ? source + tr("\n已分配 / 所需，仅主背包和快捷栏。另备流体与工具。",
+                    "\nUsed / needed. Main inventory and hotbar only. Fluids and tools are separate.") : source));
+        }
         text(g, tr("目标", "Target"), 14, 195, MUTED);
-        centered(g, Integer.toString(amount), 97, 195, PAPER);
     }
 }

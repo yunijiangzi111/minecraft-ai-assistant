@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -41,6 +42,61 @@ public final class CreateProcess {
 
     /** Resolves item IDs, #item tags and ~fluid IDs into plain display names. */
     public static List<String> describe(JsonObject recipe, String target, int requested, Function<String, String> names) {
+        return read(recipe, target, requested, names, null);
+    }
+
+    public record Demand(List<String> alternatives, int count) {}
+    public record Supplies(String machine, String summary, boolean probabilistic, int batches, List<Demand> materials,
+                           List<String> separate) {}
+
+    public static Supplies supplies(JsonObject recipe, String target, int requested,
+                                    Function<String, String> names, int confidence) {
+        var cart = new Cart(confidence);
+        var lines = read(recipe, target, requested, names, cart);
+        return new Supplies(lines.get(0), lines.get(1), cart.probabilistic, cart.batches, cart.demands(), cart.separate(names));
+    }
+
+    // Keep registry keys, never parse localized labels. Merge repeated steps before checking stock.
+    private static final class Cart {
+        final int confidence;
+        int batches;
+        boolean probabilistic;
+        final Map<List<String>, Integer> items = new LinkedHashMap<>();
+        final Map<JsonElement, Integer> fluids = new LinkedHashMap<>();
+        final Map<JsonElement, Integer> tools = new LinkedHashMap<>();
+
+        Cart(int confidence) {
+            require(confidence >= 90 && confidence <= 99);
+            this.confidence = confidence;
+        }
+
+        void add(JsonElement value, int count) {
+            if (value.isJsonObject() && value.getAsJsonObject().has("amount")) {
+                fluids.merge(value, count, Math::addExact);
+            } else {
+                List<String> keys = new ArrayList<>();
+                if (value.isJsonArray()) {
+                    for (var entry : value.getAsJsonArray()) keys.add(key(entry.getAsJsonObject()));
+                } else keys.add(key(value.getAsJsonObject()));
+                items.merge(keys.stream().distinct().sorted().toList(), count, Math::addExact);
+            }
+            require(items.size() + fluids.size() + tools.size() <= 64);
+        }
+
+        List<Demand> demands() {
+            return items.entrySet().stream().map(e -> new Demand(e.getKey(), e.getValue())).toList();
+        }
+
+        List<String> separate(Function<String, String> names) {
+            List<String> lines = new ArrayList<>();
+            fluids.forEach((value, count) -> lines.add(tr("另备流体  ", "Fluid needed  ") + input(value, names, count)));
+            tools.forEach((value, count) -> lines.add(tr("保留工具  ", "Reusable tool  ") + input(value, names, count)));
+            return List.copyOf(lines);
+        }
+    }
+
+    private static List<String> read(JsonObject recipe, String target, int requested,
+                                     Function<String, String> names, Cart cart) {
         String type = recipe.get("type").getAsString();
         String machine = machine(type);
         require(!machine.isEmpty() && requested > 0 && requested <= RecipeQuery.MAX_AMOUNT);
@@ -60,11 +116,26 @@ public final class CreateProcess {
         require(weight.signum() > 0 && weight.compareTo(total) <= 0);
         String heat = heat(recipe);
         lines.add(machine + heat);
-        if (weight.compareTo(total) == 0) {
+        boolean certain = weight.compareTo(total) == 0;
+        String estimate = "";
+        if (cart != null && !certain) {
+            cart.probabilistic = true;
+            // Assembly selects a whole result stack. ProcessingOutput rolls once for each item.
+            double chance = weight.divide(total, MathContext.DECIMAL128).doubleValue();
+            var plan = BatchChance.estimate(sequence ? batches : requested, sequence ? 1 : count, chance, cart.confidence);
+            batches = plan.batches();
+            estimate = plan.probability() >= 1 ? ">99.99%" : percent(BigDecimal.valueOf(plan.probability()), BigDecimal.ONE);
+        }
+        if (cart != null) cart.batches = batches;
+        if (certain) {
             lines.add(tr("每次产出 ", "Per batch ") + count + " × " + batches
                     + tr(" 次 = ", " batches = ") + (long) count * batches);
+        } else if (cart != null) {
+            lines.add(batches + tr(" 次  ·  预计达标 ", " runs  ·  ~") + estimate + tr("  ·  非保底", "  ·  no guarantee"));
         } else {
-            lines.add(tr("每次成功率 ", "Per attempt ") + percent(weight, total)
+            lines.add(!sequence && count > 1
+                    ? tr("每次独立判定 ", "Independent rolls per batch: ") + count + tr(" 件，每件 ", ", each ") + percent(weight, total)
+                    : tr("每次成功率 ", "Per attempt ") + percent(weight, total)
                     + tr("，成功时产出 ", ", success yields ") + count);
             lines.add(tr("以下按 ", "Inputs for ") + batches + tr(" 次尝试备料，不保证达标", " attempts. Output not guaranteed."));
         }
@@ -74,6 +145,7 @@ public final class CreateProcess {
             require(!steps.isEmpty() && steps.size() <= 12);
             lines.add(tr("起始材料  ", "Start with  ") + input(recipe.get("ingredient"), names, batches)
                     + tr("  ·  每件依次循环 ", "  ·  Repeat per item ×") + loops + tr(" 轮", ""));
+            if (cart != null) cart.add(recipe.get("ingredient"), batches);
             int times = Math.multiplyExact(loops, batches);
             int index = 0;
             for (var raw : steps) {
@@ -83,11 +155,11 @@ public final class CreateProcess {
                     case "create:deploying", "create:pressing", "create:cutting", "create:filling" -> true;
                     default -> false;
                 });
-                String extra = inputs(step, 1, times, names);
+                String extra = inputs(step, 1, times, names, cart);
                 lines.add(++index + ". " + machine(id) + (extra.isEmpty() ? "" : tr("  ·  总计 ", "  ·  total ") + extra));
             }
         } else {
-            lines.add(tr("总投入  ", "Total inputs  ") + inputs(recipe, 0, batches, names));
+            lines.add(tr("总投入  ", "Total inputs  ") + inputs(recipe, 0, batches, names, cart));
             if (results.size() > 1) {
                 List<String> extras = new ArrayList<>();
                 for (int i = 1; i < results.size(); i++) {
@@ -115,7 +187,7 @@ public final class CreateProcess {
         };
     }
 
-    private static String inputs(JsonObject recipe, int start, int times, Function<String, String> names) {
+    private static String inputs(JsonObject recipe, int start, int times, Function<String, String> names, Cart cart) {
         JsonArray ingredients = recipe.getAsJsonArray("ingredients");
         require(!ingredients.isEmpty() && ingredients.size() <= 32);
         boolean keep = recipe.has("keep_held_item") && recipe.get("keep_held_item").getAsBoolean();
@@ -126,8 +198,14 @@ public final class CreateProcess {
             counts.merge(ingredients.get(i), times, Math::addExact);
         }
         List<String> labels = new ArrayList<>();
-        counts.forEach((value, count) -> labels.add(input(value, names, count)));
-        if (keep) labels.add(tr("保留手持物 ", "Keep held item ") + input(ingredients.get(1), names, 1));
+        counts.forEach((value, count) -> {
+            labels.add(input(value, names, count));
+            if (cart != null) cart.add(value, count);
+        });
+        if (keep) {
+            labels.add(tr("保留手持物 ", "Keep held item ") + input(ingredients.get(1), names, 1));
+            if (cart != null) cart.tools.put(ingredients.get(1), 1);
+        }
         return String.join(" + ", labels);
     }
 
@@ -161,8 +239,12 @@ public final class CreateProcess {
     }
 
     private static String item(JsonObject obj, Function<String, String> names) {
+        return names.apply(key(obj));
+    }
+
+    private static String key(JsonObject obj) {
         require(obj.size() == 1 && (obj.has("item") || obj.has("tag")));
-        return names.apply(obj.has("tag") ? "#" + obj.get("tag").getAsString() : obj.get("item").getAsString());
+        return obj.has("tag") ? "#" + obj.get("tag").getAsString() : obj.get("item").getAsString();
     }
 
     private static int positive(JsonObject obj, String field, int fallback) {

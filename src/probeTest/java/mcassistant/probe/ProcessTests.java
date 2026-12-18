@@ -10,12 +10,12 @@ import java.util.List;
 import java.util.function.Function;
 
 final class ProcessTests {
-    private static final String MIX = """
+    static final String MIX = """
         {"type":"create:mixing","heat_requirement":"heated",
          "ingredients":[{"tag":"c:ingots/a"},{"item":"sample:b"}],
          "results":[{"count":2,"id":"sample:alloy"}]}
         """;
-    private static final String SEQUENCE = """
+    static final String SEQUENCE = """
         {"type":"create:sequenced_assembly","ingredient":{"tag":"c:plates/base"},"loops":5,
          "sequence":[
             {"type":"create:deploying","ingredients":[{"item":"sample:incomplete"},{"item":"sample:part"}]},

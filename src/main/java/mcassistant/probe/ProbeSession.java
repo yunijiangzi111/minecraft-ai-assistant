@@ -137,6 +137,8 @@ public final class ProbeSession {
     private static void recipeHelp() {
         local(tr("/ai 缺料 65 火把  ·  /ai 工序 17 create:brass_ingot  ·  仅本机",
                 "/ai missing 65 torch  ·  /ai process 17 create:brass_ingot  ·  private"));
+        local(tr("/ai 备料 10 create:precision_mechanism  ·  核对背包，概率产物按 95% 估算",
+                "/ai supplies 10 create:precision_mechanism  ·  inventory check, 95% target"));
         if (RecipeViewer.available()) local(tr("/ai local jei 主手  ·  /ai local jeiuses 铁锭",
                 "/ai local jei held  ·  /ai local jeiuses iron ingot"));
         local(tr("/ai local 材料 64 火把  ·  /ai local 图解 钻石镐",

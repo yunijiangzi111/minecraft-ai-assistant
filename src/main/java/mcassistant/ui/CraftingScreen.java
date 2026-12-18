@@ -17,7 +17,7 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 
 /** Read-only reference. The inventory comparison is opt-in and scoped to this screen. */
-public final class CraftingScreen extends GuidePanel {
+public final class CraftingScreen extends QuantityPanel {
     public record Plans(int size, IntFunction<Layout> at) {}
 
     public record Layout(ItemStack result, int width, List<Ingredient> slots) {
@@ -83,8 +83,7 @@ public final class CraftingScreen extends GuidePanel {
                     else stock = null;
                     rebuildWidgets();
                 });
-        control(57, 190, "-", tr("减少 1，按住 Shift 减少 64", "Subtract 1, hold Shift for 64"), () -> adjust(-1));
-        control(118, 190, "+", tr("增加 1，按住 Shift 增加 64", "Add 1, hold Shift for 64"), () -> adjust(1));
+        quantity(() -> amount, this::setAmount);
     }
 
     private void refreshStock() {
@@ -97,8 +96,8 @@ public final class CraftingScreen extends GuidePanel {
         }
     }
 
-    private void adjust(int direction) {
-        amount = Math.clamp(amount + direction * (hasShiftDown() ? 64 : 1), 1, RecipeQuery.MAX_AMOUNT);
+    private void setAmount(int target) {
+        amount = target;
         plan = layout.calculate(amount);
         errorTicks = 0;
         if (stock != null) refreshStock();
@@ -245,7 +244,6 @@ public final class CraftingScreen extends GuidePanel {
             text(g, stock == null ? tip : tr("已合计可替换的材料", "Includes alternatives"), 126, 163, MUTED);
         }
         text(g, tr("目标", "Target"), 14, 195, MUTED);
-        centered(g, Integer.toString(amount), 97, 195, PAPER);
         String total = tr("产出 ", "Total ") + plan.produced();
         if (plan.produced() > amount) total += tr("   多做 ", "   Extra ") + (plan.produced() - amount);
         if (stock != null) total = tr("背包可做 ", "Ready ") + stock.readyCrafts() + "/" + plan.crafts() + tr(" 次", " crafts");
@@ -282,7 +280,7 @@ public final class CraftingScreen extends GuidePanel {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    protected boolean click(double mouseX, double mouseY, int button) {
         int x = (int) mouseX - left, y = (int) mouseY - top;
         int group = gridAt(x, y);
         if (group >= 0 && button == 0) {
@@ -295,7 +293,7 @@ public final class CraftingScreen extends GuidePanel {
             options[index] = Math.floorMod(options[index] + (button == 0 ? 1 : -1), count);
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.click(mouseX, mouseY, button);
     }
 
 }

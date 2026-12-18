@@ -55,10 +55,13 @@ final class RecipeGuide {
         var matches = recipes.apply(target);
         var choices = plans(matches);
         String id = itemId(target);
-        if (query.kind() == Kind.PROCESS) return MachineGuide.explain(target, query, matches);
+        if (query.kind() == Kind.PROCESS || query.kind() == Kind.SUPPLY) return MachineGuide.explain(target, query, matches);
         if (choices.size() == 0) {
-            if (query.kind() == Kind.VIEW && MachineGuide.supported(matches)) {
-                return MachineGuide.explain(target, new RecipeQuery(Kind.PROCESS, id, query.amount(), 1), matches);
+            if (MachineGuide.supported(matches)) {
+                if (query.kind() == Kind.STOCK)
+                    return MachineGuide.explain(target, new RecipeQuery(Kind.SUPPLY, id, query.amount(), query.page()), matches);
+                if (query.kind() == Kind.VIEW || query.kind() == Kind.PLAN)
+                    return MachineGuide.explain(target, new RecipeQuery(Kind.PROCESS, id, query.amount(), query.page()), matches);
             }
             return new LocalAnswer(List.of(displayName(target) + tr(" 没有可换算的普通工作台配方。机器加工和动态配方请查原配方。",
                     " has no standard crafting plan. Check recipes for machine or dynamic outputs.")), null,

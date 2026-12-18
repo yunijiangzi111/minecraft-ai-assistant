@@ -1,4 +1,4 @@
-# Minecraft AI Assistant 0.7.3
+# Minecraft AI Assistant 0.7.4
 
 [中文](README.md) · [Latest published JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/latest)
 
@@ -11,11 +11,14 @@ Type `/ai local recipe crafting table` or `/ds local held`. This read-only looku
 ## Missing materials, Create and JEI
 
 - Try `/ai missing 65 torch`. In **Recipes → View**, click **Missing** for a live comparison. Six coal, four charcoal and seven sticks cover 7 of the 17 crafts required. You still need 7 more coal or charcoal and 10 sticks. Each item can fill only one requirement, including when tags overlap.
-- Try `/ai process 17 create:brass_ingot`. In **Recipes → Steps**, adjust the target to see equipment, heat, fluid quantities, inputs, byproducts or assembly loops as available. Switch to **Crafting** when the item also has a crafting recipe. Append `#2` in chat to select another process.
+- Try `/ai process 17 create:brass_ingot`. In **Recipes → Steps**, adjust the target to see equipment, heat, fluid quantities, inputs, byproducts or assembly loops as available. Switch to **Craft** when the item also has a crafting recipe. Append `#2` in chat to select another process.
 - Try `/ai process 10 create:precision_mechanism`. For a five-loop recipe with an 80% success chance, each of the three supplied components is needed 50 times across ten attempts. Random outputs are never guaranteed. The displayed material budget covers attempts based on successful batch size.
-- With JEI ready, click **JEI** on a search result for recipes, or Shift-click for uses. In chat use `/ai local jei held` or `/ai local jeiuses iron ingot`. JEI chooses the first category. Its own keys and transfer controls are unchanged.
+- Try `/ai supplies 10 create:precision_mechanism` or click **Steps → Supplies**. Ten independent 80% attempts give a 10.74% chance of getting all ten. For a target of at least 95%, plan for 16 attempts (97.33% estimated), using 16 golden sheets and 80 of each component before inventory credit. The button cycles between 90%, 95% and 99%. Results are estimates. Assembly selects a whole output stack by weight. Other processing rolls once per item. The calculator considers only the first result and stops at one million attempts.
+- Read **3/80** as 3 allocated out of 80 required. The footer counts batches covered by consumable items. Check fluids and retained tools separately. Click **Refresh** after restocking. If there is no standard crafting plan, `missing` and `plan` also try Create supplies and steps respectively.
+- In a crafting or processing screen, click the target number, type 1–9999 and press Enter. Escape cancels the edit. Shift-click + or − for changes of 64.
+- With JEI ready, click **JEI** on a search result for recipes, or Shift-click for uses. In chat use `/ai local jei held` or `/ai local jeiuses iron ingot`. In Supplies, click an ingredient icon to see recipes for the displayed item, or Shift-click for uses. JEI chooses the first category. Its own keys and transfer controls are unchanged.
 
-The missing-material command and the active Missing view check only your 36 inventory and hotbar slots. They exclude equipment, offhand, containers, nested storage and returns. The number of complete crafts is capped at the requested plan. Alternative icons represent a group. Hover over the row for allocated quantities. Existing finished items do not reduce the target.
+Missing and Supplies check only your 36 inventory and hotbar slots. They exclude equipment, offhand, containers, nested storage and returns. The number of complete crafts is capped at the requested plan. Alternative icons represent a group. Hover over the row for allocated quantities. Existing finished items do not reduce the target.
 
 The shortcuts above stay private and disarm the next search when submitted as commands. For unrecognized questions use the `local` prefix to prevent model, search or public fallback. Create and JEI are optional. The reference versions are Create 6.0.10 and JEI 19.39.0.369 for Minecraft 1.21.1. The calculator covers synced primary item outputs. Special components, fluid-only outputs and dynamic variants can be unavailable. It does not simulate entire factories, throughput, stress or tool wear.
 

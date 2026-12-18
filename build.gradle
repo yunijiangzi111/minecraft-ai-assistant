@@ -2,7 +2,7 @@ import groovy.json.JsonSlurper
 
 plugins { id 'java' }
 
-version = '0.7.3'
+version = '0.7.4'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
@@ -67,7 +67,9 @@ tasks.register('verifyReleaseJar') {
                 'mcassistant/probe/AssistantProbe.class', 'mcassistant/probe/RecipeGuide.class',
                 'mcassistant/core/local/CraftPlan.class', 'mcassistant/core/local/RecipeQuery.class',
                 'mcassistant/ui/CraftingScreen.class', 'mcassistant/core/local/StockPlan.class',
-                'mcassistant/core/local/CreateProcess.class', 'mcassistant/probe/MachineGuide.class'
+                'mcassistant/core/local/CreateProcess.class', 'mcassistant/probe/MachineGuide.class',
+                'mcassistant/core/local/BatchChance.class', 'mcassistant/probe/SupplySheet.class',
+                'mcassistant/ui/ProcessScreen.class', 'mcassistant/ui/QuantityPanel.class'
             ])
             def unexpected = names.findAll { !(it in resources || it ==~ /mcassistant\/[\w$\/]+\.class/) }
             assert unexpected.empty : "Unexpected release files: $unexpected"

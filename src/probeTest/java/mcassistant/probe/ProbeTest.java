@@ -28,6 +28,7 @@ public final class ProbeTest {
         LocalGroupTests.run(checks);
         StockTests.run(checks);
         ProcessTests.run(checks);
+        SupplyTests.run(checks);
         SearchGroupTests.run(checks);
         BridgeGroupTests.run(checks);
         LanguageTests.run(checks);

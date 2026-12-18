@@ -5,6 +5,7 @@ import static mcassistant.probe.LocalKnowledge.displayName;
 import static mcassistant.probe.LocalKnowledge.itemId;
 
 import com.mojang.serialization.JsonOps;
+import mcassistant.core.local.BatchChance;
 import mcassistant.core.local.CreateProcess;
 import mcassistant.core.local.LocalAnswer;
 import mcassistant.core.local.RecipeQuery;
@@ -52,6 +53,7 @@ final class MachineGuide {
         if (choices.isEmpty()) return null;
         return new ProcessScreen.Plans(choices.size(), matches.stream().anyMatch(RecipeGuide::standardCraft),
                 (amount, page) -> explain(item, new RecipeQuery(Kind.PROCESS, itemId(item), amount, page), matches).lines(),
+                (amount, page, confidence) -> supplies(choices.get(page - 1), itemId(item), amount, confidence),
                 page -> {
                     RecipeMatch choice = choices.get(page - 1);
                     if (!type(choice).equals("create:mechanical_crafting")
@@ -78,18 +80,22 @@ final class MachineGuide {
         RecipeMatch match = choices.get(query.page() - 1);
         String type = type(match);
         List<Link> links = RecipeGuide.navigation(query, id, choices.size());
+        boolean supply = query.kind() == Kind.SUPPLY;
+        links.addFirst(new Link(supply ? tr("查工序", "Process") : tr("查备料", "Supplies"),
+                new RecipeQuery(supply ? Kind.PROCESS : Kind.SUPPLY, id, query.amount(), query.page())));
+        if (supply) links.addFirst(new Link(tr("重算", "Recheck"), new RecipeQuery(Kind.SUPPLY, id, query.amount(), query.page())));
         links.add(recipes);
         if (RecipeViewer.available()) links.add(new Link("JEI", new RecipeQuery(Kind.JEI, id, 1, 1)));
         List<String> lines = new ArrayList<>();
         lines.add(tr("目标  ", "Target  ") + displayName(target) + " ×" + query.amount() + tr("  ·  工序 ", "  ·  Process ")
                 + query.page() + "/" + choices.size());
         try {
-            if (type.equals("create:mechanical_crafting") && match.holder().value() instanceof ShapedRecipe shaped) {
+            if (supply) {
+                lines.addAll(supplies(match, id, query.amount(), 95).lines(95));
+            } else if (type.equals("create:mechanical_crafting") && match.holder().value() instanceof ShapedRecipe shaped) {
                 lines.addAll(mechanical(shaped, match.result().getCount(), query.amount()));
             } else {
-                var ops = Minecraft.getInstance().level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
-                var data = Recipe.CODEC.encodeStart(ops, match.holder().value()).getOrThrow().getAsJsonObject();
-                lines.addAll(CreateProcess.describe(data, id, query.amount(), MachineGuide::name));
+                lines.addAll(CreateProcess.describe(encode(match), id, query.amount(), MachineGuide::name));
             }
         } catch (RuntimeException e) {
             lines.add(CreateProcess.machine(type) + tr("  ·  含特殊材料或结果，无法可靠换算。请核对原配方。",
@@ -97,6 +103,33 @@ final class MachineGuide {
         }
         lines.add(tr("配方 ID  ", "Recipe ID  ") + match.holder().id());
         return new LocalAnswer(lines, null, links);
+    }
+
+    private static com.google.gson.JsonObject encode(RecipeMatch match) {
+        var ops = Minecraft.getInstance().level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        return Recipe.CODEC.encodeStart(ops, match.holder().value()).getOrThrow().getAsJsonObject();
+    }
+
+    private static SupplySheet supplies(RecipeMatch match, String id, int amount, int confidence) {
+        String type = type(match);
+        try {
+            if (type.equals("create:mechanical_crafting") && match.holder().value() instanceof ShapedRecipe shaped) {
+                int perBatch = match.result().getCount();
+                var pattern = pattern(shaped, perBatch, amount);
+                return SupplySheet.read(CreateProcess.machine(type) + "  " + shaped.getWidth() + "×" + shaped.getHeight(),
+                        tr("加工 ", "Batches ") + pattern.batches() + tr(" 次，产出 ", ", yield ") + (long) pattern.batches() * perBatch,
+                        false, pattern.batches(), pattern.counts(), List.of());
+            }
+            return SupplySheet.read(CreateProcess.supplies(encode(match), id, amount, MachineGuide::name, confidence));
+        } catch (BatchChance.TooManyAttempts e) {
+            return new SupplySheet(CreateProcess.machine(type),
+                    tr("预计超过 100 万次，请降低目标。", "Over 1,000,000 attempts. Lower the target."),
+                    true, 0, 0, List.of(), List.of());
+        } catch (RuntimeException e) {
+            return new SupplySheet(CreateProcess.machine(type),
+                    tr("含特殊材料或结果，请核对原配方。", "Special ingredients or output. Check the recipe."),
+                    false, 0, 0, List.of(), List.of());
+        }
     }
 
     private static String name(String key) {
@@ -117,7 +150,9 @@ final class MachineGuide {
     }
 
     // Unpacked mechanical crafter patterns cannot be re-encoded by the vanilla shaped recipe codec.
-    private static List<String> mechanical(ShapedRecipe recipe, int perBatch, int target) {
+    private record Pattern(int batches, Map<Ingredient, Integer> counts, String rows) {}
+
+    private static Pattern pattern(ShapedRecipe recipe, int perBatch, int target) {
         int width = recipe.getWidth(), height = recipe.getHeight();
         var slots = recipe.getIngredients();
         if (width < 1 || height < 1 || width > 9 || height > 9 || slots.size() != width * height || perBatch < 1)
@@ -136,12 +171,18 @@ final class MachineGuide {
             }
         }
         if (counts.isEmpty() || counts.size() > 16) throw new IllegalArgumentException("Unsupported pattern");
+        return new Pattern(batches, counts, pattern.toString());
+    }
+
+    private static List<String> mechanical(ShapedRecipe recipe, int perBatch, int target) {
+        var layout = pattern(recipe, perBatch, target);
+        int batches = layout.batches();
         List<String> lines = new ArrayList<>();
-        lines.add(CreateProcess.machine("create:mechanical_crafting") + "  " + width + "×" + height
+        lines.add(CreateProcess.machine("create:mechanical_crafting") + "  " + recipe.getWidth() + "×" + recipe.getHeight()
                 + tr("  ·  加工 ", "  ·  Batches ") + batches + tr(" 次，产出 ", ", yield ") + (long) batches * perBatch);
-        lines.add(tr("逐行摆放（- 为空）  ", "Rows (- empty)  ") + pattern);
+        lines.add(tr("逐行摆放（- 为空）  ", "Rows (- empty)  ") + layout.rows());
         List<String> inputs = new ArrayList<>();
-        counts.forEach((item, n) -> inputs.add((char) ('A' + inputs.size()) + " "
+        layout.counts().forEach((item, n) -> inputs.add((char) ('A' + inputs.size()) + " "
                 + LocalKnowledge.describeIngredient(item, false) + " ×" + n));
         for (int i = 0; i < inputs.size(); i += 3)
             lines.add(String.join("  /  ", inputs.subList(i, Math.min(i + 3, inputs.size()))));
