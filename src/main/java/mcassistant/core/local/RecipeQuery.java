@@ -22,26 +22,33 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
             "(?iUs)(?:(?:我(?:的)?)?(?:背包里?)?(能做多少|能加工多少)个?\\s*|"
                     + "(capacity|machinecapacity)(?:\\s+|$))(.*?)[？?。！!]*");
 
+    private static final String COUNT_AND_ITEM =
+            "([0-9]++)\\s*(?:[个支根块件把张份]\\s*)?([^，,。？！!?]+?)\\s*";
+    private static final String QUESTION_END =
+            "(还缺什么|还缺哪些材料|还缺多少材料|缺什么材料|还差什么|材料够吗|材料够不够|"
+                    + "需要什么材料|要多少材料|需要多少材料|怎么加工|如何加工|怎么量产|怎么备料|如何备料)[？?。！!]*";
     private static final Pattern CRAFT_QUESTION = Pattern.compile(
-            "(?:(?:我想|我要|想要|想|要)?(?:做|制作|合成|加工)\\s*)?([0-9]++)\\s*"
-                    + "(?:[个支根块件把张份]\\s*)?([^，,。？！!?]+?)\\s*[，,]?\\s*"
-                    + "(还缺什么|还缺哪些材料|还缺多少材料|缺什么材料|还差什么|材料够吗|材料够不够|"
-                    + "需要什么材料|要多少材料|需要多少材料|怎么加工|如何加工|怎么量产|怎么备料|如何备料)[？?。！!]*");
+            "(?:(?:我想|我要|想要|想|要)?(?:做|制作|合成|加工)\\s*)?" + COUNT_AND_ITEM + "[，,]?\\s*" + QUESTION_END);
+    private static final Pattern BATCH_QUESTION = Pattern.compile(
+            "每批\\s*" + COUNT_AND_ITEM + "[，,]\\s*做\\s*([0-9]++)\\s*批\\s*" + QUESTION_END);
 
     /** A narrow, deterministic grammar. Never guess at stack sizes or a replacement item. */
     public static RecipeQuery natural(String text) {
         if (text.length() > 200) return null;
-        var match = CRAFT_QUESTION.matcher(text.strip());
+        String question = text.strip();
+        boolean batch = question.startsWith("每批");
+        var match = (batch ? BATCH_QUESTION : CRAFT_QUESTION).matcher(question);
         if (!match.matches()) return null;
         String target = match.group(2).strip();
         if (target.isEmpty() || target.startsWith("组")) return null;
-        Kind kind = switch (match.group(3)) {
+        Kind kind = switch (match.group(batch ? 4 : 3)) {
             case "怎么备料", "如何备料" -> Kind.SUPPLY;
             case "怎么加工", "如何加工", "怎么量产" -> Kind.PROCESS;
             case "需要什么材料", "要多少材料", "需要多少材料" -> Kind.PLAN;
             default -> Kind.STOCK;
         };
-        return new RecipeQuery(kind, target, number(match.group(1)), 1);
+        int amount = batch ? parseAmount(match.group(1) + "x" + match.group(3)) : number(match.group(1));
+        return new RecipeQuery(kind, target, amount, 1);
     }
 
     /** Even if 'local' is omitted, these requests never enter public chat, the model or search. */

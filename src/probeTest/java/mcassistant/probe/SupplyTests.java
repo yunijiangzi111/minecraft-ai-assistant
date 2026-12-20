@@ -34,7 +34,29 @@ final class SupplyTests {
         return BatchChance.estimate(k, per, p, percent).batches();
     }
 
+    private static void batchQuestions(Checks c) {
+        c.equal(new RecipeQuery(RecipeQuery.Kind.STOCK, "火把", 192, 1),
+                RecipeQuery.parse("每批64支火把，做3批还缺什么？"), "batch stock total");
+        c.equal(new RecipeQuery(RecipeQuery.Kind.SUPPLY, "精密构件", 20, 1),
+                RecipeQuery.parse("每批 10 个精密构件, 做 2 批怎么备料？"), "batch supplies with spaces");
+        c.equal(new RecipeQuery(RecipeQuery.Kind.PROCESS, "sample:part_2", 9999, 1),
+                RecipeQuery.parse("每批3333个sample:part_2，做3批如何加工"), "digits in ID and maximum target");
+        String plan = "每批4个木棍，做5批需要多少材料？";
+        c.equal(new RecipeQuery(RecipeQuery.Kind.PLAN, "木棍", 20, 1), RecipeQuery.parse(plan), "batch plan");
+        c.isTrue(RecipeQuery.privateShortcut(plan), "batch plan stays local");
+        for (String input : List.of("每批0支火把，做1批还缺什么", "每批1支火把，做0批怎么备料",
+                "每批100支火把，做100批材料够吗", "每批9999999999支火把，做2批怎么加工")) {
+            c.isTrue(RecipeQuery.privateShortcut(input) && RecipeQuery.parse(input).error() != null,
+                    "invalid batch stays local " + input);
+        }
+        for (String input : List.of("每批64支火把做3批还缺什么", "每批2组火把，做3批还缺什么",
+                "每批64支火把，做3批", "每批1个" + "木".repeat(200) + "，做2批还缺什么")) {
+            c.isTrue(RecipeQuery.natural(input) == null, "avoid guessing incomplete batch " + input);
+        }
+    }
+
     static void run(Checks c) {
+        batchQuestions(c);
         for (int k : new int[]{1, 2, 3, 10, 17, 40}) {
             for (int per : new int[]{1, 2, 4, 64}) {
                 for (double p : new double[]{0.025, 0.1, 0.5, 0.8, 0.9, 0.95, 0.99, 1}) {
