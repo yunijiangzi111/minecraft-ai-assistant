@@ -38,6 +38,14 @@ final class StockTests {
             c.equal(deficit, result.missing().stream().mapToInt(n -> n).sum(), "minimum shopping list " + i);
             c.equal(deficit == 0 ? 2 : brute(inputs, 4, a, b, d) == 0 ? 1 : 0, result.readyCrafts(),
                     "whole crafts " + i);
+            var unit = CraftPlan.calculate(1, 1, 0, inputs);
+            var capacity = StockPlan.capacity(unit, List.of(new Stack("A", a), new Stack("B", b), new Stack("C", d)),
+                    Stack::count, (tag, stack) -> tag.contains(stack.type()));
+            int runs = 0;
+            while (brute(inputs, (runs + 1) * 4, a, b, d) == 0) runs++;
+            c.equal(runs, capacity.readyCrafts(), "maximum completed crafts " + i);
+            c.equal(brute(inputs, (runs + 1) * 4, a, b, d), capacity.missing().stream().mapToInt(n -> n).sum(),
+                    "smallest extra purchase for one more run " + i);
         }
         for (String verb : List.of("缺料", "missing", "工序", "process")) {
             var q = RecipeQuery.parse(verb + " 17 create:shaft #2");

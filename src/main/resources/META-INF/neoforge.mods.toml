@@ -3,7 +3,7 @@ loaderVersion="[4,5)"
 license="All Rights Reserved"
 [[mods]]
 modId="mcassistant_probe"
-version="0.7.4"
+version="0.7.5"
 displayName="MC AI 助手 · 多模型 API"
 description="支持 DeepSeek、Kimi、千问、MiMo、MiniMax、豆包、智谱、GPT、Gemini、Claude、Mistral 和自定义接口。本机 Ollama 千问问答、本地配方浏览、机械动力工序、合成图解、背包缺料换算、用途反查、主手物品查询、白名单本地预设、公开问答与单次联网搜索；内置与 ChatCmd 兼容的 # 快捷指令（检测到独立 ChatCmd JAR 时自动停用内置解析）。"
 [[dependencies.mcassistant_probe]]

@@ -1,4 +1,4 @@
-# 数据流与本地存储 · 0.7.4
+# 数据流与本地存储 · 0.7.5
 
 [English](#english)
 
@@ -6,6 +6,7 @@
 
 | 操作 | 本次可能发送的内容 | 接收方 |
 | --- | --- | --- |
+| 能做多少、能加工多少、比方案及其重算、翻页和备到按钮 | 按需将快捷栏和主背包与配方比对。各方案分别核对，不保存背包快照，不读副手、装备、机器或容器。物品、数量、缺口和概率估算可能进入本地聊天日志 | 仅本机，关闭下一次搜索。不发给模型、搜索或游戏公共聊天 |
 | `/ai local 配方 工作台` | 不发送问题和答案。仅使用游戏已同步的信息 | 仅本机显示，关闭下一次搜索 |
 | 聊天栏「配方」、图解、材料与用途 | 在本机筛选注册名和 ID，按需读取主手物品类型与已同步配方。选中物品的 ID 和查询结果可能进入本地游戏日志 | 仅本机显示，不扫描库存，不发送模型或搜索请求 |
 | 缺料按钮、缺料指令和已识别的缺料问法 | 按需检查主背包和快捷栏里可用于当前方案的数量，不读取装备、副手、箱子或嵌套存储。图解核对模式定期更新，聊天输出可能留在本机日志 | 仅本机，不公开，不发给模型或搜索 |
@@ -30,6 +31,7 @@
 
 | Action | Data and destination |
 | --- | --- |
+| Capacity, machinecapacity, compareplans and their recheck, paging and next-target buttons | Checks each plan against the hotbar and main inventory on demand. No stored snapshots, offhand, equipment, machines or containers. Item names, counts, deficits and estimates may enter local game logs. Disarms Search. No model, search request or public chat. |
 | Recipes browser, views, plans and uses | Filters registered names and IDs locally. Can read the main-hand item type and synced recipes. No inventory scan, model request or web search. Selected IDs and results may appear in local game logs. |
 | Missing materials button, command or recognized question | Checks the main inventory and hotbar for matching inputs. Excludes armor, offhand, containers and nested storage. Updates while the comparison is open. Local game logs may contain results. No public chat, model or search. |
 | Create supplies, including fallback from Missing | Checks matching item types and counts in the main inventory and hotbar on request, changes of target, process or probability, and refresh. Excludes equipment, offhand, containers and machines. No background polling. Local chat logs may include totals and shortages. No public chat, model or search. |

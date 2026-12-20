@@ -39,8 +39,12 @@ final class SupplyTests {
             for (int per : new int[]{1, 2, 4, 64}) {
                 for (double p : new double[]{0.025, 0.1, 0.5, 0.8, 0.9, 0.95, 0.99, 1}) {
                     for (int percent : new int[]{90, 95, 99}) {
-                        c.equal(reference(k, per, p, percent), attempts(k, per, p, percent),
+                        int n = reference(k, per, p, percent);
+                        c.equal(n, attempts(k, per, p, percent),
                                 "binomial target " + k + " rolls " + per + " p " + p + " confidence " + percent);
+                        c.isTrue(BatchChance.supported(n, per, p, percent) >= k
+                                        && BatchChance.supported(n - 1, per, p, percent) < k,
+                                "reverse estimate crosses the reference boundary at " + n + " for " + k);
                     }
                 }
             }

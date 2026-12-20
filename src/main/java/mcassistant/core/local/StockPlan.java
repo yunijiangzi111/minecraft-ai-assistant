@@ -14,23 +14,48 @@ public record StockPlan(int readyCrafts, List<Integer> missing) {
 
     public static <T, S> StockPlan calculate(CraftPlan<T> plan, List<S> stacks,
                                              ToIntFunction<S> count, BiPredicate<T, S> accepts) {
+        return allocate(plan, stacks, count, accepts, false);
+    }
+
+    /** Largest number of complete runs, then the minimum extra items for one more run. */
+    public static <T, S> StockPlan capacity(CraftPlan<T> oneRun, List<S> stacks,
+                                            ToIntFunction<S> count, BiPredicate<T, S> accepts) {
+        if (oneRun.crafts() != 1 || oneRun.materials().isEmpty()
+                || oneRun.materials().stream().anyMatch(m -> m.required() < 1))
+            throw new IllegalArgumentException("Expected consumable inputs for one run");
+        return allocate(oneRun, stacks, count, accepts, true);
+    }
+
+    private static <T, S> StockPlan allocate(CraftPlan<T> plan, List<S> stacks,
+                                            ToIntFunction<S> count, BiPredicate<T, S> accepts, boolean capacityMode) {
         int rows = plan.materials().size(), sink = stacks.size() + rows + 1;
         int[][] capacity = new int[sink + 1][sink + 1];
+        long matching = 0;
         for (int i = 0; i < stacks.size(); i++) {
             S stack = stacks.get(i);
             int size = count.applyAsInt(stack);
             if (size <= 0) continue;
-            capacity[0][i + 1] = size;
+            boolean usable = false;
             for (int j = 0; j < rows; j++) {
                 var material = plan.materials().get(j);
                 if (accepts.test(material.ingredient(), stack)) {
-                    capacity[i + 1][sink - rows + j] = Math.min(size, material.required());
+                    usable = true;
+                    capacity[i + 1][sink - rows + j] = size;
                 }
+            }
+            if (usable) {
+                capacity[0][i + 1] = size;
+                matching += size;
             }
         }
         // First find how many complete batches fit. Keep their allocation feasible when
         // filling the remaining demand, so the shopping list never sacrifices a ready batch.
         int low = 0, high = plan.crafts();
+        if (capacityMode) {
+            long bound = matching / plan.materials().stream().mapToLong(CraftPlan.Material::required).sum();
+            if (bound > 1_000_000) throw new IllegalArgumentException("Inventory exceeds capacity limit");
+            high = (int) bound;
+        }
         while (low < high) {
             int mid = low + (high - low + 1) / 2;
             int[][] trial = Arrays.stream(capacity).map(int[]::clone).toArray(int[][]::new);
@@ -39,7 +64,8 @@ public record StockPlan(int readyCrafts, List<Integer> missing) {
             else high = mid - 1;
         }
         if (low > 0) supply(capacity, plan, low);
-        if (low < plan.crafts()) supply(capacity, plan, plan.crafts() - low);
+        if (capacityMode) supply(capacity, plan, 1);
+        else if (low < plan.crafts()) supply(capacity, plan, plan.crafts() - low);
         return new StockPlan(low, shortage(capacity, rows));
     }
 
@@ -55,7 +81,8 @@ public record StockPlan(int readyCrafts, List<Integer> missing) {
     private static void supply(int[][] graph, CraftPlan<?> plan, int batches) {
         int sink = graph.length - 1, rows = plan.materials().size();
         for (int j = 0; j < rows; j++) {
-            graph[sink - rows + j][sink] += plan.materials().get(j).required() / plan.crafts() * batches;
+            int perRun = plan.materials().get(j).required() / plan.crafts();
+            graph[sink - rows + j][sink] += Math.multiplyExact(perRun, batches);
         }
         int[] parent = new int[graph.length], queue = new int[graph.length];
         while (true) {

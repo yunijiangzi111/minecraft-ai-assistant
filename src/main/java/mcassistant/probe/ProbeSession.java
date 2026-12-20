@@ -135,6 +135,10 @@ public final class ProbeSession {
     }
 
     private static void recipeHelp() {
+        local(tr("/ai 比方案 17 create:brass_ingot  ·  比较工作台和机械动力的缺料",
+                "/ai compareplans 17 create:brass_ingot  ·  compare crafting and Create shortages"));
+        local(tr("/ai 能做多少 火把  ·  /ai 能加工多少 create:precision_mechanism  ·  按背包反查",
+                "/ai capacity torch  ·  /ai machinecapacity create:precision_mechanism  ·  from inventory"));
         local(tr("/ai 缺料 65 火把  ·  /ai 工序 17 create:brass_ingot  ·  仅本机",
                 "/ai missing 65 torch  ·  /ai process 17 create:brass_ingot  ·  private"));
         local(tr("/ai 备料 10 create:precision_mechanism  ·  核对背包，概率产物按 95% 估算",

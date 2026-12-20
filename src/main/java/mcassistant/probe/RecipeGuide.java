@@ -5,7 +5,9 @@ import static mcassistant.probe.LocalKnowledge.displayName;
 import static mcassistant.probe.LocalKnowledge.itemId;
 
 import mcassistant.core.local.CraftPlan;
+import mcassistant.core.local.CreateProcess;
 import mcassistant.core.local.LocalAnswer;
+import mcassistant.core.local.PlanComparison;
 import mcassistant.core.local.RecipeQuery;
 import mcassistant.core.local.RecipeQuery.Kind;
 import mcassistant.core.local.RecipeQuery.Link;
@@ -55,9 +57,21 @@ final class RecipeGuide {
         var matches = recipes.apply(target);
         var choices = plans(matches);
         String id = itemId(target);
-        if (query.kind() == Kind.PROCESS || query.kind() == Kind.SUPPLY) return MachineGuide.explain(target, query, matches);
+        if (query.kind() == Kind.COMPARE) {
+            var machines = matches.stream().filter(MachineGuide::supported).toList();
+            return PlanComparison.page(query, id, displayName(target), choices.size(), machines.size(), page -> {
+                var plan = choices.at().apply(page).calculate(query.amount());
+                var stock = InventoryCheck.read(plan);
+                return PlanComparison.Cost.summarize(tr("工作台", "Crafting"), stock, plan.crafts(), false, false,
+                        i -> LocalKnowledge.describeIngredient(plan.materials().get(i).ingredient(), false));
+            }, page -> MachineGuide.cost(machines.get(page - 1), id, query.amount()));
+        }
+        if (query.kind() == Kind.PROCESS || query.kind() == Kind.SUPPLY || query.kind() == Kind.MACHINE_CAPACITY)
+            return MachineGuide.explain(target, query, matches);
         if (choices.size() == 0) {
             if (MachineGuide.supported(matches)) {
+                if (query.kind() == Kind.CAPACITY)
+                    return MachineGuide.explain(target, new RecipeQuery(Kind.MACHINE_CAPACITY, id, 1, query.page()), matches);
                 if (query.kind() == Kind.STOCK)
                     return MachineGuide.explain(target, new RecipeQuery(Kind.SUPPLY, id, query.amount(), query.page()), matches);
                 if (query.kind() == Kind.VIEW || query.kind() == Kind.PLAN)
@@ -71,13 +85,30 @@ final class RecipeGuide {
         List<Link> links = navigation(query, id, choices.size());
         links.add(new Link(tr("查用途", "Uses"), new RecipeQuery(Kind.USES, id, 1, 1)));
         if (RecipeViewer.available()) links.add(new Link("JEI", new RecipeQuery(Kind.JEI, id, 1, 1)));
-        if (MachineGuide.supported(matches)) links.add(MachineGuide.link(id, query.amount()));
+        boolean capacity = query.kind() == Kind.CAPACITY;
+        int machineCount = (int) matches.stream().filter(MachineGuide::supported).count();
+        if (choices.size() > 1 || machineCount > 0)
+            links.add(PlanComparison.forPlan(id, query.amount(), query.page(), false, machineCount));
+        if (machineCount > 0) links.add(capacity
+                ? new Link(tr("能加工多少", "Machine capacity"), new RecipeQuery(Kind.MACHINE_CAPACITY, id, 1, 1))
+                : MachineGuide.link(id, query.amount()));
         List<String> lines = new ArrayList<>();
-        lines.add(displayName(target) + " ×" + query.amount() + tr("  ·  方案 ", "  ·  Plan ")
+        lines.add(displayName(target) + (capacity ? "" : " ×" + query.amount()) + tr("  ·  方案 ", "  ·  Plan ")
                 + query.page() + "/" + choices.size());
         try {
             var layout = choices.at().apply(query.page());
             var plan = layout.calculate(query.amount());
+            if (capacity) {
+                var report = InventoryCheck.capacity(tr("工作台", "Crafting"), CreateProcess.Yield.fixed(layout.result().getCount()),
+                        plan, runs -> List.of());
+                lines.addAll(report.lines());
+                int view = report.covered() > RecipeQuery.MAX_AMOUNT ? 1 : (int) Math.max(1, report.covered());
+                links.addFirst(new Link(tr("看图", "View"), new RecipeQuery(Kind.VIEW, id, view, query.page())));
+                var next = report.nextLink(id, query.page(), false);
+                if (next != null) links.addFirst(next);
+                links.addFirst(new Link(tr("重算", "Recheck"), new RecipeQuery(Kind.CAPACITY, id, 1, query.page())));
+                return new LocalAnswer(lines, null, links);
+            }
             if (query.kind() == Kind.STOCK) {
                 var stock = InventoryCheck.read(plan);
                 lines.add(tr("背包可做 ", "Inventory covers ") + stock.readyCrafts() + "/" + plan.crafts()
@@ -107,6 +138,7 @@ final class RecipeGuide {
                 appendPlan(lines, layout, plan, query.amount());
                 links.addFirst(new Link(tr("看图", "View"), new RecipeQuery(Kind.VIEW, id, query.amount(), query.page())));
             }
+            links.add(new Link(tr("能做多少", "Capacity"), new RecipeQuery(Kind.CAPACITY, id, 1, query.page())));
             links.addFirst(new Link(query.kind() == Kind.STOCK ? tr("重算", "Recheck") : tr("查缺料", "Missing"),
                     new RecipeQuery(Kind.STOCK, id, query.amount(), query.page())));
         } catch (RuntimeException e) {

@@ -147,6 +147,14 @@ public final class LocalGroupTests {
         engine.submit("配方 木棍");
         checks.contains(sandbox.publicText(), "一般配方", "普通查询保留公开能力");
         checks.equal(1, controls.size(), "普通查询不追加私密按钮");
+        sandbox.publicLines.clear();
+        for (String text : List.of("能做多少 火把", "能加工多少 create:precision_mechanism", "capacity held",
+                "machinecapacity sample:item #0", "我背包里能做多少个活塞？", "比方案 17 create:brass_ingot")) {
+            checks.isTrue(RecipeQuery.privateShortcut(text), "private dispatch before search " + text);
+            engine.submitLocal(text);
+            checks.isTrue(sandbox.publicLines.isEmpty() && sandbox.modelQuestions.isEmpty() && sandbox.executed.isEmpty(),
+                    "no public output, model call or action for " + text);
+        }
     }
 
     private static void recipeIndexChecks(Checks checks) {

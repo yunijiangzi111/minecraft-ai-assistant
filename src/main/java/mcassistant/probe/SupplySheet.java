@@ -37,22 +37,32 @@ public record SupplySheet(String machine, String summary, boolean probabilistic,
     }
 
     static SupplySheet read(CreateProcess.Supplies supplies) {
+        return read(supplies.machine(), supplies.summary(), supplies.probabilistic(), supplies.batches(),
+                counts(supplies.materials()), supplies.separate());
+    }
+
+    static Map<Ingredient, Integer> counts(List<CreateProcess.Demand> demands) {
         Map<Ingredient, Integer> counts = new LinkedHashMap<>();
-        for (var demand : supplies.materials()) {
+        for (var demand : demands) {
             counts.merge(ingredient(demand.alternatives()), demand.count(), Math::addExact);
         }
-        return read(supplies.machine(), supplies.summary(), supplies.probabilistic(), supplies.batches(),
-                counts, supplies.separate());
+        return counts;
+    }
+
+    static CraftPlan<Ingredient> plan(int batches, Map<Ingredient, Integer> counts) {
+        var materials = new ArrayList<CraftPlan.Material<Ingredient>>();
+        counts.forEach((input, required) -> materials.add(new CraftPlan.Material<>('-', input, required)));
+        return new CraftPlan<>(batches, 0, List.copyOf(materials), List.of());
     }
 
     static SupplySheet read(String machine, String summary, boolean probabilistic, int batches,
                             Map<Ingredient, Integer> counts, List<String> separate) {
-        var materials = new ArrayList<CraftPlan.Material<Ingredient>>();
-        counts.forEach((input, required) -> materials.add(new CraftPlan.Material<>('-', input, required)));
+        var plan = plan(batches, counts);
+        var materials = plan.materials();
         List<Part> parts = new ArrayList<>();
         int ready = 0;
         if (!materials.isEmpty()) {
-            var stock = InventoryCheck.read(new CraftPlan<>(batches, 0, materials, List.of()));
+            var stock = InventoryCheck.read(plan);
             ready = stock.readyCrafts();
             for (int i = 0; i < materials.size(); i++) {
                 var material = materials.get(i);
@@ -83,10 +93,24 @@ public record SupplySheet(String machine, String summary, boolean probabilistic,
         return lines;
     }
 
+    static List<Item> blockItems(String key) {
+        var tag = TagKey.create(Registries.BLOCK, ResourceLocation.parse(key.substring(1)));
+        var members = BuiltInRegistries.BLOCK.getTag(tag).orElseThrow();
+        var items = new LinkedHashSet<Item>();
+        for (var member : members) {
+            Item item = member.value().asItem();
+            if (item != Items.AIR) items.add(item);
+        }
+        if (items.isEmpty()) throw new IllegalArgumentException("Empty block tag");
+        return List.copyOf(items);
+    }
+
     private static Ingredient ingredient(List<String> alternatives) {
         var items = new LinkedHashSet<Item>();
         for (String key : alternatives) {
-            if (key.startsWith("#")) {
+            if (key.startsWith("@")) {
+                items.addAll(blockItems(key));
+            } else if (key.startsWith("#")) {
                 var tag = TagKey.create(Registries.ITEM, ResourceLocation.parse(key.substring(1)));
                 var members = BuiltInRegistries.ITEM.getTag(tag).orElseThrow();
                 for (var member : members) items.add(member.value());

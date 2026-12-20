@@ -151,8 +151,8 @@ public final class QueryEngine {
             return;
         }
         if (localOnly) {
-            localChat.accept(tr("[AI 本地] 支持主手、配方、材料、缺料、工序、摆法和用途。未联网，未公开。输入 /ai local 查看示例",
-                    "[AI Local] Try held, recipe, plan, missing, process, grid or uses. Nothing sent. See /ai local for examples."));
+            localChat.accept(tr("[AI 本地] 支持主手、配方、材料、缺料、工序、备料、能做多少、能加工多少、比方案、摆法和用途。未联网，未公开。输入 /ai local 查看示例",
+                    "[AI Local] Try held, recipe, plan, missing, process, supplies, capacity, machinecapacity, compareplans, grid or uses. Nothing sent. See /ai local for examples."));
             return;
         }
         LevelProposal.Intent intent = explicit ? null : LevelProposal.identify(question);

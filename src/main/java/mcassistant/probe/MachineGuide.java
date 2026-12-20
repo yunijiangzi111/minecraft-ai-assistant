@@ -6,8 +6,11 @@ import static mcassistant.probe.LocalKnowledge.itemId;
 
 import com.mojang.serialization.JsonOps;
 import mcassistant.core.local.BatchChance;
+import mcassistant.core.local.CapacityReport;
 import mcassistant.core.local.CreateProcess;
 import mcassistant.core.local.LocalAnswer;
+import mcassistant.core.local.PlanComparison;
+import mcassistant.core.local.StockPlan;
 import mcassistant.core.local.RecipeQuery;
 import mcassistant.core.local.RecipeQuery.Kind;
 import mcassistant.core.local.RecipeQuery.Link;
@@ -40,7 +43,7 @@ final class MachineGuide {
         }
     }
 
-    private static boolean supported(RecipeMatch match) {
+    static boolean supported(RecipeMatch match) {
         return !CreateProcess.machine(type(match)).isEmpty();
     }
 
@@ -81,16 +84,31 @@ final class MachineGuide {
         String type = type(match);
         List<Link> links = RecipeGuide.navigation(query, id, choices.size());
         boolean supply = query.kind() == Kind.SUPPLY;
-        links.addFirst(new Link(supply ? tr("查工序", "Process") : tr("查备料", "Supplies"),
+        boolean capacity = query.kind() == Kind.MACHINE_CAPACITY;
+        if (!capacity) links.addFirst(new Link(supply ? tr("查工序", "Process") : tr("查备料", "Supplies"),
                 new RecipeQuery(supply ? Kind.PROCESS : Kind.SUPPLY, id, query.amount(), query.page())));
         if (supply) links.addFirst(new Link(tr("重算", "Recheck"), new RecipeQuery(Kind.SUPPLY, id, query.amount(), query.page())));
+        links.addFirst(new Link(capacity ? tr("重算", "Recheck") : tr("能加工多少", "Capacity"),
+                new RecipeQuery(Kind.MACHINE_CAPACITY, id, 1, query.page())));
+        int craftCount = (int) matches.stream().filter(RecipeGuide::standardCraft).count();
+        if (choices.size() > 1 || craftCount > 0)
+            links.add(PlanComparison.forPlan(id, query.amount(), query.page(), true, craftCount));
+        if (capacity && craftCount > 0) {
+            links.add(new Link(tr("工作台能做多少", "Craft capacity"), new RecipeQuery(Kind.CAPACITY, id, 1, 1)));
+        }
         links.add(recipes);
         if (RecipeViewer.available()) links.add(new Link("JEI", new RecipeQuery(Kind.JEI, id, 1, 1)));
         List<String> lines = new ArrayList<>();
-        lines.add(tr("目标  ", "Target  ") + displayName(target) + " ×" + query.amount() + tr("  ·  工序 ", "  ·  Process ")
+        lines.add((capacity ? displayName(target) : tr("目标  ", "Target  ") + displayName(target) + " ×" + query.amount())
+                + tr("  ·  工序 ", "  ·  Process ")
                 + query.page() + "/" + choices.size());
         try {
-            if (supply) {
+            if (capacity) {
+                var report = capacity(match, id, type);
+                lines.addAll(report.lines());
+                var next = report.nextLink(id, query.page(), true);
+                if (next != null) links.add(1, next);
+            } else if (supply) {
                 lines.addAll(supplies(match, id, query.amount(), 95).lines(95));
             } else if (type.equals("create:mechanical_crafting") && match.holder().value() instanceof ShapedRecipe shaped) {
                 lines.addAll(mechanical(shaped, match.result().getCount(), query.amount()));
@@ -108,6 +126,30 @@ final class MachineGuide {
     private static com.google.gson.JsonObject encode(RecipeMatch match) {
         var ops = Minecraft.getInstance().level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
         return Recipe.CODEC.encodeStart(ops, match.holder().value()).getOrThrow().getAsJsonObject();
+    }
+
+    private static CapacityReport capacity(RecipeMatch match, String id, String type) {
+        if (type.equals("create:mechanical_crafting") && match.holder().value() instanceof ShapedRecipe shaped) {
+            int perBatch = match.result().getCount();
+            var pattern = pattern(shaped, perBatch, 1);
+            return InventoryCheck.capacity(CreateProcess.machine(type), CreateProcess.Yield.fixed(perBatch),
+                    SupplySheet.plan(1, pattern.counts()), runs -> List.of());
+        }
+        var run = CreateProcess.oneRun(encode(match), id, MachineGuide::name);
+        if (run.materials().isEmpty()) {
+            return new CapacityReport(List.of(run.machine(), tr("没有可消耗的物品输入，不能用背包估算次数。",
+                    "No consumable item inputs. Inventory cannot determine capacity.")), 0, 0);
+        }
+        return InventoryCheck.capacity(run.machine(), run.output(), SupplySheet.plan(1, SupplySheet.counts(run.materials())),
+                run.separate());
+    }
+
+    static PlanComparison.Cost cost(RecipeMatch match, String id, int amount) {
+        var sheet = supplies(match, id, amount, 95);
+        if (sheet.batches() < 1 || sheet.parts().isEmpty()) return null;
+        var stock = new StockPlan(sheet.ready(), sheet.parts().stream().map(SupplySheet.Part::missing).toList());
+        return PlanComparison.Cost.summarize(sheet.machine(), stock, sheet.batches(),
+                !sheet.separate().isEmpty(), sheet.probabilistic(), i -> sheet.parts().get(i).label());
     }
 
     private static SupplySheet supplies(RecipeMatch match, String id, int amount, int confidence) {
@@ -133,6 +175,18 @@ final class MachineGuide {
     }
 
     private static String name(String key) {
+        if (key.startsWith("@")) {
+            var items = SupplySheet.blockItems(key);
+            String label = displayName(items.getFirst());
+            return items.size() == 1 ? label : label + tr(" 等 ", " (one of ") + items.size() + tr(" 种", ")");
+        }
+        if (key.startsWith("~#")) {
+            var tag = TagKey.create(Registries.FLUID, ResourceLocation.parse(key.substring(2)));
+            var members = BuiltInRegistries.FLUID.getTag(tag).orElseThrow();
+            if (members.size() == 0) throw new IllegalArgumentException("Empty fluid tag");
+            String label = members.get(0).value().getFluidType().getDescription().getString();
+            return label + " (#" + tag.location() + ")";
+        }
         if (key.startsWith("~")) {
             var id = ResourceLocation.parse(key.substring(1));
             if (!BuiltInRegistries.FLUID.containsKey(id)) return id.toString();

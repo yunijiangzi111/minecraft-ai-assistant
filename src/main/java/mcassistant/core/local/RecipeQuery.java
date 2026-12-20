@@ -10,13 +10,16 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
         this(kind, target, amount, page, "");
     }
 
-    public enum Kind { PLAN, VIEW, STOCK, PROCESS, SUPPLY, JEI, JEI_USES, USES, RECIPE }
+    public enum Kind { PLAN, VIEW, STOCK, PROCESS, SUPPLY, CAPACITY, MACHINE_CAPACITY, COMPARE, JEI, JEI_USES, USES, RECIPE }
     public static final int MAX_AMOUNT = 9999;
-    private static final Pattern COMMAND = Pattern.compile("(?i)(材料|摆法|用途|图解|缺料|工序|备料|supplies|plan|grid|uses|view|missing|process|jei|jeiuses)(?:\\s+(.*))?");
-    private static final Pattern PAGE = Pattern.compile("(?:^|\\s+)#(\\S*)$");
+    private static final Pattern COMMAND = Pattern.compile("(?iUs)(材料|摆法|用途|图解|缺料|工序|备料|比方案|compareplans|supplies|plan|grid|uses|view|missing|process|jei|jeiuses)(?:\\s+(.*))?");
+    private static final Pattern PAGE = Pattern.compile("(?U)(?:^|\\s+)#(\\S*)$");
     private static final Pattern FILTER = Pattern.compile("(?:^|\\s+)@(\\S*)$");
-    private static final Pattern AMOUNT = Pattern.compile("([0-9]+)\\s+(.+)");
+    private static final Pattern AMOUNT = Pattern.compile("(?U)([0-9]+)\\s+(.+)");
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+    private static final Pattern CAPACITY = Pattern.compile(
+            "(?iUs)(?:(?:我(?:的)?)?(?:背包里?)?(能做多少|能加工多少)个?\\s*|"
+                    + "(capacity|machinecapacity)(?:\\s+|$))(.*?)[？?。！!]*");
 
     private static final Pattern CRAFT_QUESTION = Pattern.compile(
             "(?:(?:我想|我要|想要|想|要)?(?:做|制作|合成|加工)\\s*)?([0-9]++)\\s*"
@@ -44,12 +47,24 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
     public static boolean privateShortcut(String text) {
         var query = parse(text);
         return query != null && (query.kind == Kind.STOCK || query.kind == Kind.PROCESS || query.kind == Kind.SUPPLY
+                || query.kind == Kind.CAPACITY || query.kind == Kind.MACHINE_CAPACITY || query.kind == Kind.COMPARE
                 || query.kind == Kind.PLAN && natural(text) != null);
     }
 
     /** Unknown verbs fall through to existing lookups. Malformed commands stay local. */
     public static RecipeQuery parse(String text) {
-        var match = COMMAND.matcher(text.strip());
+        String stripped = text.strip();
+        if (stripped.startsWith("比方案")) stripped = "比方案 " + stripped.substring(3).strip();
+        var capacity = CAPACITY.matcher(stripped);
+        if (capacity.matches()) {
+            Kind kind = "能加工多少".equals(capacity.group(1)) || "machinecapacity".equalsIgnoreCase(capacity.group(2))
+                    ? Kind.MACHINE_CAPACITY : Kind.CAPACITY;
+            String item = capacity.group(3).strip();
+            var page = PAGE.matcher(item);
+            return page.find() ? new RecipeQuery(kind, item.substring(0, page.start()).strip(), 1, number(page.group(1)))
+                    : new RecipeQuery(kind, item, 1, 1);
+        }
+        var match = COMMAND.matcher(stripped);
         if (!match.matches()) return natural(text);
         String verb = match.group(1);
         String target = match.group(2) == null ? "" : match.group(2).strip();
@@ -64,10 +79,11 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
         if (verb.equals("缺料") || verb.equalsIgnoreCase("missing")) kind = Kind.STOCK;
         if (verb.equals("工序") || verb.equalsIgnoreCase("process")) kind = Kind.PROCESS;
         if (verb.equals("备料") || verb.equalsIgnoreCase("supplies")) kind = Kind.SUPPLY;
+        if (verb.equals("比方案") || verb.equalsIgnoreCase("compareplans")) kind = Kind.COMPARE;
         if (verb.equalsIgnoreCase("jei")) kind = Kind.JEI;
         if (verb.equalsIgnoreCase("jeiuses")) kind = Kind.JEI_USES;
         int amount = 1;
-        if (kind == Kind.VIEW || kind == Kind.STOCK || kind == Kind.PROCESS || kind == Kind.SUPPLY
+        if (kind == Kind.VIEW || kind == Kind.STOCK || kind == Kind.PROCESS || kind == Kind.SUPPLY || kind == Kind.COMPARE
                 || verb.equals("材料") || verb.equalsIgnoreCase("plan")) {
             var quantity = AMOUNT.matcher(target);
             if (quantity.matches()) {
@@ -101,7 +117,16 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
             return tr("请使用模组 ID，例如 @create，或输入 @* 查看列表", "Use a mod ID such as @create or @* for the list.");
         }
         if (page < 1) return tr("序号从 #1 开始，例如 #2", "Use a positive number such as #2.");
+        if ((kind == Kind.CAPACITY || kind == Kind.MACHINE_CAPACITY)
+                && (target.isBlank() || target.matches("[0-9]+(?:\\s.*)?") || amount != 1)) {
+            return tr("只填物品名或 ID，例如 /ai 能做多少 火把 或 /ai 能加工多少 create:precision_mechanism",
+                    "Omit the quantity. Try /ai capacity torch or /ai machinecapacity create:precision_mechanism.");
+        }
         if (target.isBlank() || amount < 1 || amount > MAX_AMOUNT) {
+            if (kind == Kind.COMPARE) {
+                return tr("数量为 1–9999，例如 /ai 比方案 17 create:brass_ingot",
+                        "Use 1–9999 items. Try /ai compareplans 17 create:brass_ingot.");
+            }
             if (kind == Kind.SUPPLY) {
                 return tr("数量为 1–9999，例如 /ai 备料 10 create:precision_mechanism",
                         "Use 1–9999 items. Try /ai supplies 10 create:precision_mechanism.");
@@ -130,6 +155,9 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
             case STOCK -> tr("缺料 ", "missing ") + amount + " " + target + " #" + page;
             case PROCESS -> tr("工序 ", "process ") + amount + " " + target + " #" + page;
             case SUPPLY -> tr("备料 ", "supplies ") + amount + " " + target + " #" + page;
+            case COMPARE -> tr("比方案 ", "compareplans ") + amount + " " + target + " #" + page;
+            case CAPACITY -> tr("能做多少 ", "capacity ") + target + " #" + page;
+            case MACHINE_CAPACITY -> tr("能加工多少 ", "machinecapacity ") + target + " #" + page;
             case JEI -> "jei " + target;
             case JEI_USES -> "jeiuses " + target;
             case USES -> tr("用途 ", "uses ") + target + (namespace.isEmpty() ? "" : " @" + namespace) + " #" + page;

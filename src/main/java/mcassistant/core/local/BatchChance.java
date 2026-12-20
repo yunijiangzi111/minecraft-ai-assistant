@@ -8,6 +8,22 @@ public final class BatchChance {
 
     public record Estimate(int batches, double probability) {}
 
+    /** Maximum successful rolls supported at this confidence. Cap the search, never sample. */
+    public static int supported(int batches, int rolls, double chance, int percent) {
+        if (batches < 0 || batches > LIMIT || rolls < 1 || !(chance > 0 && chance <= 1)
+                || percent < 90 || percent > 99) throw new IllegalArgumentException("Invalid batch count or odds");
+        long trials = (long) batches * rolls;
+        int low = 0, high = (int) Math.min(trials, RecipeQuery.MAX_AMOUNT);
+        if (chance == 1) return high;
+        double allowed = (100 - percent) / 100.0;
+        while (low < high) {
+            int mid = (low + high + 1) >>> 1;
+            if (shortfall(trials, mid, chance) <= allowed + 1e-14) low = mid;
+            else high = mid - 1;
+        }
+        return low;
+    }
+
     public static Estimate estimate(int successes, int rolls, double chance, int percent) {
         if (successes < 1 || successes > RecipeQuery.MAX_AMOUNT || rolls < 1
                 || !(chance > 0 && chance <= 1) || percent < 90 || percent > 99)

@@ -2,7 +2,7 @@ import groovy.json.JsonSlurper
 
 plugins { id 'java' }
 
-version = '0.7.4'
+version = '0.7.5'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
@@ -41,6 +41,22 @@ tasks.register('probeTest', JavaExec) {
     systemProperty 'mcassistant.fullTimeouts', providers.gradleProperty('fullTimeouts').getOrElse('false')
 }
 check.dependsOn probeTest
+
+// Optional data-only regression check. Never add the supplied mod to the runtime classpath.
+def createRecipes = providers.gradleProperty('createRecipeJar')
+tasks.register('verifyCreateRecipes', JavaExec) {
+    group = 'verification'
+    description = 'Compare Create item plans and inventory estimates using an offline recipe archive.'
+    dependsOn probeTestClasses
+    classpath = sourceSets.probeTest.runtimeClasspath
+    mainClass = 'mcassistant.probe.RecipeArchiveProbe'
+    systemProperty 'java.awt.headless', 'true'
+    doFirst {
+        if (!createRecipes.isPresent() || !file(createRecipes.get()).isFile())
+            throw new GradleException('Set -PcreateRecipeJar to a local Create JAR.')
+        args file(createRecipes.get()).absolutePath
+    }
+}
 jar.archiveFileName = "mc-assistant-probe-${version}-mc1.21.1-neoforge.jar"
 
 // Validate the actual archive, including resources that compilation does not inspect.
@@ -69,6 +85,8 @@ tasks.register('verifyReleaseJar') {
                 'mcassistant/ui/CraftingScreen.class', 'mcassistant/core/local/StockPlan.class',
                 'mcassistant/core/local/CreateProcess.class', 'mcassistant/probe/MachineGuide.class',
                 'mcassistant/core/local/BatchChance.class', 'mcassistant/probe/SupplySheet.class',
+                'mcassistant/core/local/CapacityReport.class', 'mcassistant/core/local/CreateProcess$Yield.class',
+                'mcassistant/core/local/PlanComparison.class',
                 'mcassistant/ui/ProcessScreen.class', 'mcassistant/ui/QuantityPanel.class'
             ])
             def unexpected = names.findAll { !(it in resources || it ==~ /mcassistant\/[\w$\/]+\.class/) }

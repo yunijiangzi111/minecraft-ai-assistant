@@ -1,4 +1,4 @@
-# Minecraft AI Assistant 0.7.4
+# Minecraft AI Assistant 0.7.5
 
 [中文](README.md) · [Latest published JAR](https://github.com/yunijiangzi111/minecraft-ai-assistant/releases/latest)
 
@@ -7,6 +7,18 @@ Install on the client with Minecraft 1.21.1, NeoForge 21.1.248 and Java 21. Clos
 ## Look up a recipe without a key
 
 Type `/ai local recipe crafting table` or `/ds local held`. This read-only lookup stays private even with Public on. It disarms the next search and never falls back to an API or an action. The Public setting still applies to subsequent regular questions. For sharing, turn Search off, turn Public on and type `/ai recipe crafting table`.
+
+## How much can I make?
+
+These commands check the main inventory and hotbar on demand. Results stay local and disarm the next search. Use `held` for the main-hand item. Click **Recheck** after restocking.
+
+| Command | Example |
+| --- | --- |
+| `/ai capacity torch` | Six coal, four charcoal and seven sticks cover 7 crafts or 28 torches. One more stick gets you to 32. Click **Plan for 32** to check that target. |
+| `/ai machinecapacity create:precision_mechanism` | With 16 attempts at an independent 80% chance of one item each, the mean is 12.8. Targets of 11, 10 and 9 items meet 90%, 95% and 99% confidence respectively. **Plan for 11** checks the next target at 95%. |
+| `/ai compareplans 17 create:brass_ingot` | Compares crafting and Create independently. Each page ranks up to four plans by total missing consumable items and previews the largest shortage. Pick a number for the full check. |
+
+`capacity` tries standard crafting first and falls back to Create. Use `machinecapacity` to force processing. Append `#2` for the second plan, or the second page in `compareplans`. Plans share the same inventory snapshot and their outputs cannot be added together. Check machines, heating, fluids and retained tools separately. Rankings ignore rarity. A zero estimate means even one item falls below that confidence. Random targets display up to ≥9999. Fixed yields show the actual total. Next-target links stop at 9999.
 
 ## Missing materials, Create and JEI
 
