@@ -22,6 +22,7 @@ These commands check the main inventory and hotbar on demand. Results stay local
 
 ## Missing materials, Create and JEI
 
+- On the development branch only (after 0.7.5), `/ai missing 3x64 torch` checks supplies for 192 torches. Use two positive integers separated by `x`, `X`, `×` or `*` without spaces in plan, view, missing, process, supplies or compareplans. The product must be at most 9999.
 - Try `/ai missing 65 torch`. In **Recipes → View**, click **Missing** for a live comparison. Six coal, four charcoal and seven sticks cover 7 of the 17 crafts required. You still need 7 more coal or charcoal and 10 sticks. Each item can fill only one requirement, including when tags overlap.
 - Try `/ai process 17 create:brass_ingot`. In **Recipes → Steps**, adjust the target to see equipment, heat, fluid quantities, inputs, byproducts or assembly loops as available. Switch to **Craft** when the item also has a crafting recipe. Append `#2` in chat to select another process.
 - Try `/ai process 10 create:precision_mechanism`. For a five-loop recipe with an 80% success chance, each of the three supplied components is needed 50 times across ten attempts. Random outputs are never guaranteed. The displayed material budget covers attempts based on successful batch size.

@@ -15,7 +15,8 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
     private static final Pattern COMMAND = Pattern.compile("(?iUs)(材料|摆法|用途|图解|缺料|工序|备料|比方案|compareplans|supplies|plan|grid|uses|view|missing|process|jei|jeiuses)(?:\\s+(.*))?");
     private static final Pattern PAGE = Pattern.compile("(?U)(?:^|\\s+)#(\\S*)$");
     private static final Pattern FILTER = Pattern.compile("(?:^|\\s+)@(\\S*)$");
-    private static final Pattern AMOUNT = Pattern.compile("(?U)([0-9]+)\\s+(.+)");
+    private static final String QUANTITY = "[0-9]+(?:[xX×*][0-9]+)?";
+    private static final Pattern AMOUNT = Pattern.compile("(?U)(" + QUANTITY + ")\\s+(.+)");
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
     private static final Pattern CAPACITY = Pattern.compile(
             "(?iUs)(?:(?:我(?:的)?)?(?:背包里?)?(能做多少|能加工多少)个?\\s*|"
@@ -87,9 +88,9 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
                 || verb.equals("材料") || verb.equalsIgnoreCase("plan")) {
             var quantity = AMOUNT.matcher(target);
             if (quantity.matches()) {
-                amount = number(quantity.group(1));
+                amount = parseAmount(quantity.group(1));
                 target = quantity.group(2).strip();
-            } else if (kind == Kind.PLAN || target.matches("[0-9]+")) {
+            } else if (kind == Kind.PLAN || target.matches(QUANTITY)) {
                 amount = 0;
             }
         }
@@ -101,6 +102,17 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
             if (namespace.isEmpty()) target = "";
         }
         return new RecipeQuery(kind, target, amount, page, namespace);
+    }
+
+    /** Parses a count or two factors such as 3x64, and returns 0 so error() reports invalid input. */
+    private static int parseAmount(String expression) {
+        String[] factors = expression.split("[xX×*]");
+        if (factors.length == 1) return number(factors[0]);
+        int left = number(factors[0]);
+        int right = number(factors[1]);
+        if (left < 1 || left > MAX_AMOUNT || right < 1 || right > MAX_AMOUNT) return 0;
+        long product = (long) left * right;
+        return product > MAX_AMOUNT ? 0 : (int) product;
     }
 
     private static int number(String digits) {
@@ -118,7 +130,7 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
         }
         if (page < 1) return tr("序号从 #1 开始，例如 #2", "Use a positive number such as #2.");
         if ((kind == Kind.CAPACITY || kind == Kind.MACHINE_CAPACITY)
-                && (target.isBlank() || target.matches("[0-9]+(?:\\s.*)?") || amount != 1)) {
+                && (target.isBlank() || target.matches(QUANTITY) || AMOUNT.matcher(target).matches() || amount != 1)) {
             return tr("只填物品名或 ID，例如 /ai 能做多少 火把 或 /ai 能加工多少 create:precision_mechanism",
                     "Omit the quantity. Try /ai capacity torch or /ai machinecapacity create:precision_mechanism.");
         }

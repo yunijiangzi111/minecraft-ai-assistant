@@ -17,6 +17,7 @@ final class ComparisonTests {
 
     static void run(Checks c) {
         Messages.setLanguage("zh_cn");
+        quantities(c);
         var summary = Cost.summarize("工作台", new StockPlan(7, List.of(7, 10)), 17, false, false,
                 i -> i == 0 ? "煤炭" : "木棍");
         c.equal(17L, summary.missing(), "shortage count includes every ingredient");
@@ -103,5 +104,36 @@ final class ComparisonTests {
             }
         }
         Messages.setLanguage("zh_cn");
+    }
+
+    private static void quantities(Checks c) {
+        c.equal(192, RecipeQuery.parse("材料 3x64 火把").amount(), "plan multiplies lowercase x");
+        c.equal("火把", RecipeQuery.parse("材料 3x64 火把").target(), "multiplication keeps the item name");
+        c.equal(32, RecipeQuery.parse("缺料 2X16 torch").amount(), "missing multiplies uppercase X");
+        c.equal(256, RecipeQuery.parse("工序 4×64 create:brass_ingot").amount(), "process multiplies unicode times sign");
+        c.equal(256, RecipeQuery.parse("备料 4*64 create:precision_mechanism").amount(), "supplies multiplies asterisk");
+        c.equal(9999, RecipeQuery.parse("比方案 1x9999 create:brass_ingot").amount(), "product at MAX_AMOUNT is allowed");
+        c.isTrue(RecipeQuery.parse("材料 9999x1 火把").error() == null, "reversed boundary factors are allowed");
+        c.isTrue(RecipeQuery.parse("材料 100x100 火把").error() != null, "product above MAX_AMOUNT reports an error");
+        c.isTrue(RecipeQuery.parse("缺料 9999x2 torch").error() != null, "overflow of the product reports an error");
+        c.isTrue(RecipeQuery.parse("材料 0x64 火把").error() != null, "zero factor reports an error");
+        c.isTrue(RecipeQuery.parse("材料 64x0 火把").error() != null, "trailing zero factor reports an error");
+        c.isTrue(RecipeQuery.parse("材料 10000x1 火把").error() != null, "factor above MAX_AMOUNT reports an error");
+        c.isTrue(RecipeQuery.parse("材料 1x10000 火把").error() != null, "second factor above MAX_AMOUNT reports an error");
+        c.isTrue(RecipeQuery.parse("材料 1000000000x1000000000 火把").error() != null, "huge factors do not overflow into a valid amount");
+        c.equal("x 64 火把", RecipeQuery.parse("材料 3 x 64 火把").target(), "spaces around the operator are not multiplication");
+        c.isTrue(RecipeQuery.parse("材料 3xx64 火把").error() != null, "doubled operator is not multiplication");
+        c.equal(64, RecipeQuery.parse("材料 64 火把").amount(), "single quantity still works");
+        c.equal(64, RecipeQuery.parse("plan 64 minecraft:torch").amount(), "namespaced single quantity still works");
+        c.equal("iron ingot", RecipeQuery.parse("plan 64 iron ingot").target(), "multi-word English item still works");
+        c.equal(2, RecipeQuery.parse("材料 64 火把 #2").page(), "page suffix still works with plain quantity");
+        c.equal(3, RecipeQuery.parse("材料 2x32 火把 #3").page(), "page suffix still works with multiplication");
+        c.equal(1, RecipeQuery.parse("摆法 钻石镐").amount(), "default amount stays 1");
+        c.isTrue(RecipeQuery.parse("材料").error() != null, "bare plan command still reports an error");
+        c.isTrue(RecipeQuery.parse("能做多少 3x64 火把").error() != null, "capacity still rejects quantities");
+        c.isTrue(RecipeQuery.parse("缺料 2x64").error() != null, "missing item after product");
+        c.equal(new RecipeQuery(Kind.VIEW, "iron ingot", 48, 2),
+                RecipeQuery.parse("view 3x16 iron ingot #2"), "view with a multi-word target and page");
+        c.isTrue(RecipeQuery.privateShortcut("缺料 3×64 火把"), "multiplied quantities stay local");
     }
 }
