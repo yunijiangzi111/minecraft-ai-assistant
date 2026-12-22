@@ -4,6 +4,18 @@ package mcassistant.core;
 public interface ChatClient {
     ApiResult ask(String endpoint, String model, String apiKey, String question);
 
+    default ApiResult ask(AssistantSettings settings, String apiKey, String question) {
+        return ask(settings.endpoint(), settings.model(), apiKey, question);
+    }
+
+    default ApiResult plan(AssistantSettings settings, String key, String question, String guide, boolean drafting) {
+        return plan(settings.endpoint(), settings.model(), key, question, guide, drafting);
+    }
+
+    default ApiResult proposeLevel(AssistantSettings settings, String key, String question) {
+        return proposeLevel(settings.endpoint(), settings.model(), key, question);
+    }
+
     default ApiResult plan(String endpoint, String model, String apiKey, String question, String guide, boolean drafting) {
         return ask(endpoint, model, apiKey, question);
     }

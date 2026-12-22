@@ -24,6 +24,7 @@ public final class ChatToolbar {
     private static final int SEARCH_WIDTH = 86;
     private static final int SETTINGS_WIDTH = 56;
     private static final int RECIPES_WIDTH = 54;
+    private static final int TERMINAL_WIDTH = 58;
 
     private final AssistantRuntime runtime;
 
@@ -62,7 +63,7 @@ public final class ChatToolbar {
                     restoreInputFocus(chat, input);
                 });
         search.setTooltip(Tooltip.create(Component.literal(
-                tr("下一条普通提问交给 DeepSeek 搜索，当前模型可总结。两项服务可能分别计费。/ai local 仅本机查询。", "DeepSeek Search and model summaries may be billed separately. Use /ai local for a private offline lookup."))));
+                tr("下一条普通提问交给 DeepSeek 搜索，由命令对应的模型总结。两项服务可能分别计费。/ai local 仅本机查询。", "DeepSeek Search and model summaries may be billed separately. Use /ai local for a private offline lookup."))));
         Button settings = chatButton(searchX + SEARCH_WIDTH + GAP, y, SETTINGS_WIDTH,
                 Component.literal(tr("设置", "Settings")), button -> Minecraft.getInstance().setScreen(new SettingsScreen(runtime)));
         settings.setTooltip(Tooltip.create(Component.literal(tr("打开本机设置（F8）", "Open settings (F8)"))));
@@ -71,6 +72,18 @@ public final class ChatToolbar {
                     button -> runtime.openRecipes(input.getValue()));
             recipes.setTooltip(Tooltip.create(Component.literal(tr("本机查看合成图解和用途", "Browse crafting and uses locally"))));
             event.addListener(recipes);
+        }
+        int terminalX = x - RECIPES_WIDTH - TERMINAL_WIDTH - 2 * GAP;
+        int terminalY = y;
+        if (terminalX < 3) {
+            terminalX = Math.max(4, x);
+            terminalY = y - BUTTON_HEIGHT - 2;
+        }
+        if (terminalY >= 2) {
+            Button terminal = chatButton(terminalX, terminalY, TERMINAL_WIDTH, Component.literal(tr("终端", "Terminal")),
+                    b -> runtime.openTerminal(input.getValue()));
+            terminal.setTooltip(Tooltip.create(Component.literal(tr("配方、方案、背包、地图与记录", "Plans, packs, maps and history"))));
+            event.addListener(terminal);
         }
         event.addListener(share);
         event.addListener(search);

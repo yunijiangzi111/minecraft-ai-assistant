@@ -266,8 +266,8 @@ public final class QueryFlowGroupTests {
         engine.setCommandCatalog(() -> List.of("time"), root -> "time set day");
         engine.submit("红石是什么");
         while (!box.queued.isEmpty()) box.queued.remove().run();
-        checks.equal(List.of("qwen-flash", "qwen-flash"), calls, "工具不可用时仅向所选模型补发一次普通请求");
-        checks.contains(box.localText(), "普通回答", "兼容接口返回文本");
+        checks.equal(List.of("qwen3.8-flash"), calls, "工具不可用时停止，不自动重试或切换");
+        checks.contains(box.localText(), "TOOL_UNAVAILABLE", "明确标记工具不受支持");
     }
 
     private static void longAnswer(Checks checks, Path dir) {

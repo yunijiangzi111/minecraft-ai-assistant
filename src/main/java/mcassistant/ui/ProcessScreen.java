@@ -4,6 +4,10 @@ import static mcassistant.ui.UiText.tr;
 
 import mcassistant.core.ChatText;
 import mcassistant.probe.RecipeViewer;
+import mcassistant.probe.RecipeDesk;
+import mcassistant.core.local.RecipeQuery;
+import mcassistant.core.local.LocalAnswer;
+import net.minecraft.client.gui.screens.Screen;
 import mcassistant.probe.SupplySheet;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -30,7 +34,8 @@ public final class ProcessScreen extends QuantityPanel {
     private record Row(FormattedCharSequence text, int group, boolean first) {}
 
     private static final int VISIBLE = 6;
-    private final RecipeSearchScreen browser;
+    private final Screen browser;
+    private final RecipeDesk desk;
     private final ItemStack item;
     private final Plans plans;
     private final IntConsumer crafting;
@@ -42,12 +47,18 @@ public final class ProcessScreen extends QuantityPanel {
     private boolean checking;
     private SupplySheet sheet;
 
-    public ProcessScreen(RecipeSearchScreen browser, ItemStack item, Plans plans, IntConsumer crafting) {
+    public ProcessScreen(Screen browser, ItemStack item, Plans plans, IntConsumer crafting,
+                         RecipeDesk desk, RecipeQuery query, int confidence) {
         super(Component.literal(tr("加工工序", "Processing")));
         this.browser = browser;
         this.item = item;
         this.plans = plans;
         this.crafting = crafting;
+        this.desk = desk;
+        this.page = query.page();
+        this.amount = query.amount();
+        this.confidence = confidence;
+        this.checking = query.kind() == RecipeQuery.Kind.SUPPLY;
     }
 
     @Override
@@ -69,7 +80,8 @@ public final class ProcessScreen extends QuantityPanel {
         grid = null;
         if (sheet == null) sheet = plans.supplies().read(amount, page, confidence);
         machine = tr("备料  ·  ", "Supplies  ·  ") + sheet.machine();
-        source = sheet.coverage();
+        source = sheet.scope();
+        if (!sheet.coverage().isBlank()) source = sheet.coverage() + (source.isBlank() ? "" : " · " + source);
         if (RecipeViewer.available() && !sheet.parts().isEmpty())
             source += tr("  ·  点图标查 JEI", "  ·  Icons: JEI");
         for (int i = 0; i < sheet.parts().size(); i++) {
@@ -122,7 +134,17 @@ public final class ProcessScreen extends QuantityPanel {
 
     private void controls() {
         control(13, 12, "<", tr("返回搜索结果", "Back to results"), this::onClose);
-        control(277, 12, "×", tr("返回聊天", "Return to chat"), browser::onClose);
+        control(277, 12, "×", tr("关闭", "Close"), () -> minecraft.setScreen(null));
+        var here = desk.query(item, checking ? RecipeQuery.Kind.SUPPLY : RecipeQuery.Kind.PROCESS, amount, page);
+        desk.remember(here, confidence);
+        actions(() -> desk.plans(this), () -> desk.uses(item, this), () -> {
+            if (checking) {
+                var lines = new ArrayList<String>();
+                lines.add(item.getHoverName().getString() + " ×" + amount + "  ·  #" + page);
+                lines.addAll(sheet.lines(confidence));
+                desk.print(LocalAnswer.of(lines));
+            } else desk.send(here);
+        });
         if (plans.size() > 1) {
             control(195, 12, "<", tr("上一工序方案", "Previous process"), () -> change(-1)).active = page > 1;
             control(252, 12, ">", tr("下一工序方案", "Next process"), () -> change(1)).active = page < plans.size();
@@ -300,10 +322,16 @@ public final class ProcessScreen extends QuantityPanel {
             }
             g.drawString(font, row.text(), left + 35, top + y + 4, summary ? GOLD : PAPER, false);
         }
-        text(g, fit(source, rows.size() > visible() ? 253 : 281), 14, 166, MUTED);
+        int available = rows.size() > visible() ? 253 : 281;
+        if (checking && !sheet.coverage().isBlank()) {
+            String runs = tr("可做 ", "Runs ") + sheet.ready() + "/" + sheet.batches();
+            int rest = 14 + font.width(runs) + 8;
+            text(g, runs, 14, 166, sheet.ready() >= sheet.batches() ? MINT : GOLD);
+            text(g, fit(sheet.scope(), available - rest + 14), rest, 166, MUTED);
+        } else text(g, fit(source, available), 14, 166, MUTED);
         if (!source.isEmpty() && inside(mx - left, my - top, 13, 161, 255, 16)) {
-            setTooltipForNextRenderPass(Component.literal(checking ? source + tr("\n已分配 / 所需，仅主背包和快捷栏。另备流体与工具。",
-                    "\nUsed / needed. Main inventory and hotbar only. Fluids and tools are separate.") : source));
+            setTooltipForNextRenderPass(Component.literal(checking ? source + tr("\n已分配 / 所需。另备流体与工具。",
+                    "\nUsed / needed. Fluids and tools are separate.") : source));
         }
         text(g, tr("目标", "Target"), 14, 195, MUTED);
     }

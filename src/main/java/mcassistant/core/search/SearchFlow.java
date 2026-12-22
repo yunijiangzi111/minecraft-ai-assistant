@@ -3,6 +3,8 @@ package mcassistant.core.search;
 import static mcassistant.core.Messages.tr;
 
 import mcassistant.core.ApiOutcome;
+import mcassistant.core.ModelReceipts;
+import mcassistant.core.ModelRoute;
 import mcassistant.core.ApiResult;
 import mcassistant.core.AssistantSettings;
 import mcassistant.core.ChatClient;
@@ -38,6 +40,14 @@ public final class SearchFlow {
     private final RequestWorker searchWorker;
     private final RequestWorker summaryWorker;
     private final Executor clientThread;
+
+    private ModelReceipts receipts = new ModelReceipts();
+    private java.util.function.BiConsumer<String, String> conversation = (q, a) -> {};
+
+    public void setReceipts(ModelReceipts value) { receipts = java.util.Objects.requireNonNull(value); }
+    public void setConversation(java.util.function.BiConsumer<String, String> recorder) {
+        conversation = java.util.Objects.requireNonNull(recorder);
+    }
 
     private boolean enabled;
     private boolean publicReply;
@@ -78,6 +88,10 @@ public final class SearchFlow {
 
     /** 提交即用掉本次授权，包括校验失败和已有请求在途的情况。 */
     public boolean submit(String raw, boolean publicAnswers) {
+        return submit(raw, publicAnswers, null);
+    }
+
+    public boolean submit(String raw, boolean publicAnswers, ModelRoute route) {
         if (!enabled) {
             localChat.accept(tr("[AI 搜索] 请先打开聊天框上方的「联网搜索」", "[AI Search] Enable Search above the chat box first."));
             return false;
@@ -98,12 +112,12 @@ public final class SearchFlow {
             localChat.accept(tr("[AI 搜索] 尚未配置搜索 Key，按 F8 打开设置填写搜索凭据后再试", "[AI Search] Press F8 to set up a search key."));
             return false;
         }
-        String modelKey = modelKeySupplier.get();
-        if (Redactor.hasSensitive(query, modelKey, key)) {
+        String modelKey = route == null ? modelKeySupplier.get() : route.key();
+        if (Redactor.hasSensitive(query, modelKey, key) || (route != null && Redactor.hasSensitive(query, modelKeySupplier.get()))) {
             localChat.accept(tr("[AI 搜索] 搜索词包含疑似密钥或凭据，已拒绝发送", "[AI Search] Not sent: possible credentials in query."));
             return false;
         }
-        AssistantSettings settings = modelSettingsSupplier.get();
+        AssistantSettings settings = route == null ? modelSettingsSupplier.get() : route.settings();
         int id = nextId++;
         inFlight = true;
         publicReply = publicAnswers;
@@ -162,20 +176,21 @@ public final class SearchFlow {
             ApiResult summary = askSafely(settings, modelKey, prompt);
             long summaryMs = (System.nanoTime() - start) / 1_000_000L;
             clientThread.execute(() -> finishSummary(startedGeneration, id, hits, searchKey, modelKey,
-                    settings.endpoint(), summary, summaryMs));
+                    settings, query, summary, summaryMs));
         });
     }
 
     private ApiResult askSafely(AssistantSettings settings, String key, String prompt) {
         try {
-            return chatClient.ask(settings.endpoint(), settings.model(), key, prompt);
+            return chatClient.ask(settings, key, prompt);
         } catch (RuntimeException e) {
             return ApiResult.failure(ApiOutcome.INVALID_RESPONSE);
         }
     }
 
     private void finishSummary(int startedGeneration, int id, List<SearchHit> hits, String searchKey,
-                              String modelKey, String endpoint, ApiResult result, long elapsedMs) {
+                              String modelKey, AssistantSettings settings, String query, ApiResult result, long elapsedMs) {
+        String endpoint = settings.endpoint();
         if (startedGeneration != generation) {
             diagnostics.record("#" + id, "SUMMARY_LATE", elapsedMs, endpoint);
             return;
@@ -184,9 +199,11 @@ public final class SearchFlow {
         ApiOutcome outcome = result == null
                 ? ApiOutcome.INVALID_RESPONSE : result.outcome();
         if (outcome == ApiOutcome.SUCCESS) {
+            receipts.record(settings, ModelReceipts.safe(result.returnedModel(), modelKey, searchKey));
             String answer = Redactor.scrubForSharing(result.answer(), modelKey, searchKey);
             String readable = Redactor.scrubForSharing(ChatText.plainReply(answer), modelKey, searchKey);
             if (!readable.isEmpty()) {
+                conversation.accept(query, readable);
                 ChatText.replyLines(id, readable, publicReply).forEach(this::publish);
                 publishSources(id, hits);
                 diagnostics.record("#" + id, "SEARCH_OK", elapsedMs, SERVICE_LABEL);

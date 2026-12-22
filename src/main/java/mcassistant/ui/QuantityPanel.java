@@ -22,6 +22,16 @@ abstract class QuantityPanel extends GuidePanel {
         super(title);
     }
 
+    @Override
+    protected int panelHeight() { return 238; }
+
+    protected void actions(Runnable plans, Runnable uses, Runnable send) {
+        control(12, 212, 62, tr("我的方案", "Plans"), tr("本次连接的最近方案", "Recent plans from this session"), plans);
+        control(78, 212, 63, tr("查用途", "Uses"), tr("在界面中查看产物", "Browse uses on screen"), uses);
+        control(145, 212, 151, tr("发送到聊天栏", "Send to chat"),
+                tr("只显示在自己的聊天栏，不发送给其他玩家", "Show this result in your own chat only"), send);
+    }
+
     protected void quantity(IntSupplier current, IntConsumer apply) {
         this.current = current;
         this.apply = apply;

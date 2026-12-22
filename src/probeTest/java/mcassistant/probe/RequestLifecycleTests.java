@@ -112,10 +112,12 @@ final class RequestLifecycleTests {
             q.submit("sample-query");
             worker.remove().run();
             game.remove().run();
-            c.equal(1, worker.size(), "Next planning stage queued");
+            boolean needsDraft = result.directive() != null;
+            c.equal(needsDraft ? 1 : 0, worker.size(), "Only a valid tool request queues a second stage");
+            if (!needsDraft) c.contains(local.toString(), result.outcome().code(), "A failed call ends with a local diagnostic");
             q.cancel();
-            worker.remove().run();
-            c.equal(1, calls.get(), "Cancel skips queued retry, fallback or drafting");
+            if (needsDraft) worker.remove().run();
+            c.equal(1, calls.get(), "No automatic recovery calls, no cancelled draft");
             c.contains(q.status(), "次数：1", "Count only started planning calls");
             while (!game.isEmpty()) game.remove().run();
             c.isTrue(shared.isEmpty(), "Cancelled planning stays private");

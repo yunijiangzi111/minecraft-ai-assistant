@@ -1,5 +1,7 @@
 {
   "key.mcassistant_probe.settings": "打开 Minecraft AI Assistant 设置",
   "key.chatcmd.open_chat": "打开聊天（ChatCmd 合包）",
-  "key.categories.chatcmd": "ChatCmd"
+  "key.categories.chatcmd": "ChatCmd",
+  "key.mcassistant_probe.ask": "打开 AI 对话（预填 /ai）",
+  "key.mcassistant_probe.terminal": "打开随身终端"
 }

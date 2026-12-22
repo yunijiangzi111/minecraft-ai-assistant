@@ -57,7 +57,9 @@ public enum LocalQuestion {
         }
         var command = RECIPE_COMMAND.matcher(question);
         if (command.matches()) {
-            return new Request(NAMED_RECIPE, command.group(1) == null ? "" : command.group(1).strip());
+            String target = command.group(1) == null ? "" : command.group(1).strip();
+            if (target.matches("主手|手上|手持|手上物品|手里的物品")) return new Request(HELD_RECIPE, "");
+            return new Request(NAMED_RECIPE, target);
         }
         LocalQuestion held = detectHeld(question);
         if (held != NONE) {

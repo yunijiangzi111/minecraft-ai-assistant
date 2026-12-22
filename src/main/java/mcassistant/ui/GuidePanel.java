@@ -7,7 +7,7 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-abstract class GuidePanel extends Screen {
+public abstract class GuidePanel extends Screen {
     protected static final int W = 308, H = 220, PER_PAGE = 5;
     protected static final int INK = 0xff101d23, EDGE = 0xff395156, PAPER = 0xfff5efdb;
     protected static final int MUTED = 0xffaac3c3, MINT = 0xff82e3c7, GOLD = 0xffffcd78;
@@ -20,8 +20,10 @@ abstract class GuidePanel extends Screen {
     @Override
     protected void init() {
         left = (width - W) / 2;
-        top = (height - H) / 2;
+        top = (height - panelHeight()) / 2;
     }
+
+    protected int panelHeight() { return H; }
 
     @Override
     public boolean isPauseScreen() {
@@ -31,9 +33,9 @@ abstract class GuidePanel extends Screen {
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
         g.fillGradient(0, 0, width, height, 0x6610181c, 0xa008111a);
-        g.fill(left + 3, top + 4, left + W + 3, top + H + 4, 0x80000000);
-        g.fillGradient(left, top, left + W, top + H, 0xff1b3035, INK);
-        g.renderOutline(left, top, W, H, 0xff668480);
+        g.fill(left + 3, top + 4, left + W + 3, top + panelHeight() + 4, 0x80000000);
+        g.fillGradient(left, top, left + W, top + panelHeight(), 0xff1b3035, INK);
+        g.renderOutline(left, top, W, panelHeight(), 0xff668480);
         rect(g, 1, 1, W - 2, 2, MINT);
         rect(g, 1, 1, 42, 2, GOLD);
     }

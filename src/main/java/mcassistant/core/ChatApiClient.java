@@ -57,20 +57,37 @@ public final class ChatApiClient implements ChatClient {
     /** 阻塞调用，必须在后台线程执行。 */
     @Override
     public ApiResult ask(String endpoint, String model, String apiKey, String question) {
-        return request(endpoint, model, apiKey, question, "", null);
+        return request(AssistantSettings.of(endpoint, model), apiKey, question, "", null);
     }
 
     @Override
     public ApiResult proposeLevel(String endpoint, String model, String apiKey, String question) {
-        return request(endpoint, model, apiKey, question, "", LEVEL_TOOL);
+        return request(AssistantSettings.of(endpoint, model), apiKey, question, "", LEVEL_TOOL);
     }
 
     @Override
     public ApiResult plan(String endpoint, String model, String apiKey, String question, String guide, boolean drafting) {
-        return request(endpoint, model, apiKey, question, guide, drafting ? PROPOSE : LOOKUP);
+        return request(AssistantSettings.of(endpoint, model), apiKey, question, guide, drafting ? PROPOSE : LOOKUP);
     }
 
-    private ApiResult request(String endpoint, String model, String apiKey, String question, String guide, String tool) {
+    @Override
+    public ApiResult ask(AssistantSettings settings, String key, String question) {
+        return request(settings, key, question, "", null);
+    }
+
+    @Override
+    public ApiResult proposeLevel(AssistantSettings settings, String key, String question) {
+        return request(settings, key, question, "", LEVEL_TOOL);
+    }
+
+    @Override
+    public ApiResult plan(AssistantSettings settings, String key, String question, String guide, boolean drafting) {
+        return request(settings, key, question, guide, drafting ? PROPOSE : LOOKUP);
+    }
+
+    private ApiResult request(AssistantSettings settings, String apiKey, String question, String guide, String tool) {
+        String endpoint = settings.endpoint();
+        String model = settings.model();
         if (AssistantSettings.endpointError(endpoint, apiKey, allowInsecureLoopback) != null
                 || AssistantSettings.modelError(model) != null
                 || apiKey == null || apiKey.isBlank()
@@ -83,7 +100,7 @@ public final class ChatApiClient implements ChatClient {
                     .timeout(requestTimeout)
                     .header("Content-Type", "application/json")
                     .header("Authorization", "Bearer " + apiKey.strip())
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBody(endpoint, model, question, guide, tool), StandardCharsets.UTF_8))
+                    .POST(HttpRequest.BodyPublishers.ofString(requestBody(settings, question, guide, tool), StandardCharsets.UTF_8))
                     .build();
         } catch (IllegalArgumentException e) {
             return ApiResult.failure(ApiOutcome.NOT_CONFIGURED);
@@ -121,10 +138,17 @@ public final class ChatApiClient implements ChatClient {
         if (status != 200) {
             return ApiResult.failure(ApiOutcome.HTTP_ERROR);
         }
-        return parseResponse(body, tool);
+        ApiResult result = parseResponse(body, tool);
+        return result.withModel(ModelReceipts.safe(result.returnedModel(), apiKey));
     }
 
     static String requestBody(String endpoint, String model, String question, String guide, String tool) {
+        return requestBody(AssistantSettings.of(endpoint, model), question, guide, tool);
+    }
+
+    static String requestBody(AssistantSettings settings, String question, String guide, String tool) {
+        String endpoint = settings.endpoint();
+        String model = settings.model();
         JsonArray messages = new JsonArray();
         if (!LEVEL_TOOL.equals(tool)) {
             JsonObject instructions = new JsonObject();
@@ -156,15 +180,10 @@ public final class ChatApiClient implements ChatClient {
         JsonObject body = new JsonObject();
         body.addProperty("model", model.strip());
         body.add("messages", messages);
-        if (ModelProvider.KIMI.endpoint.equals(endpoint) && model.strip().equals("kimi-k2.6")) {
-            JsonObject thinking = new JsonObject();
-            thinking.addProperty("type", "disabled");
-            body.add("thinking", thinking);
-        }
+        Thinking.apply(body, settings);
         ModelProvider provider = ModelProvider.of(endpoint);
         if (provider == ModelProvider.MINIMAX_CN || provider == ModelProvider.MINIMAX_GLOBAL) {
             body.addProperty("reasoning_split", true);
-            if ("MiniMax-M3.1-Flash".equals(model.strip())) body.addProperty("reasoning_effort", "low");
         }
         if (provider == ModelProvider.CLAUDE) body.addProperty("max_tokens", 1024);
         if (tool != null) {
@@ -223,9 +242,13 @@ public final class ChatApiClient implements ChatClient {
         return tool;
     }
 
-    private static ApiResult parseResponse(String body, String tool) {
+    static ApiResult parseResponse(String body, String tool) {
         try {
-            JsonArray choices = JsonParser.parseString(body).getAsJsonObject().getAsJsonArray("choices");
+            JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+            JsonElement model = root.get("model");
+            String reported = model != null && model.isJsonPrimitive() && model.getAsJsonPrimitive().isString()
+                    ? model.getAsString() : "";
+            JsonArray choices = root.getAsJsonArray("choices");
             JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
             JsonElement calls = message.get("tool_calls");
             if (tool != null && calls != null && !calls.isJsonNull()) {
@@ -235,7 +258,7 @@ public final class ChatApiClient implements ChatClient {
                         return ApiResult.failure(ApiOutcome.INVALID_RESPONSE);
                     }
                     JsonObject call = toolCalls.get(0).getAsJsonObject();
-                    if (LEVEL_TOOL.equals(tool)) return ApiResult.proposed(parseToolCall(call));
+                    if (LEVEL_TOOL.equals(tool)) return ApiResult.proposed(parseToolCall(call)).withModel(reported);
                     JsonObject fn = call.getAsJsonObject("function");
                     if (!"function".equals(string(call, "type")) || !tool.equals(string(fn, "name"))) {
                         return ApiResult.failure(ApiOutcome.INVALID_RESPONSE);
@@ -251,7 +274,7 @@ public final class ChatApiClient implements ChatClient {
                         if (reader.peek() != JsonToken.END_DOCUMENT || value.isBlank()) {
                             return ApiResult.failure(ApiOutcome.INVALID_RESPONSE);
                         }
-                        return ApiResult.directive(value);
+                        return ApiResult.directive(value).withModel(reported);
                     }
                 }
             }
@@ -259,7 +282,7 @@ public final class ChatApiClient implements ChatClient {
             JsonElement content = message.get("content");
             if (content != null && content.isJsonPrimitive() && content.getAsJsonPrimitive().isString()
                     && !content.getAsString().isBlank()) {
-                return ApiResult.success(content.getAsString());
+                return ApiResult.success(content.getAsString()).withModel(reported);
             }
         } catch (IOException | RuntimeException e) {
             return ApiResult.failure(ApiOutcome.INVALID_RESPONSE);

@@ -5,6 +5,7 @@ import static mcassistant.probe.LocalKnowledge.displayName;
 import static mcassistant.probe.LocalKnowledge.itemId;
 
 import mcassistant.core.local.CraftPlan;
+import mcassistant.core.local.StockPlan;
 import mcassistant.core.local.CreateProcess;
 import mcassistant.core.local.LocalAnswer;
 import mcassistant.core.local.PlanComparison;
@@ -13,9 +14,7 @@ import mcassistant.core.local.RecipeQuery.Kind;
 import mcassistant.core.local.RecipeQuery.Link;
 import mcassistant.probe.LocalKnowledge.RecipeMatch;
 import mcassistant.ui.CraftingScreen;
-import mcassistant.ui.RecipeSearchScreen;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -48,7 +47,7 @@ final class RecipeGuide {
         outputs = List.of();
     }
 
-    private static CraftingScreen.Plans plans(List<RecipeMatch> matches) {
+    static CraftingScreen.Plans plans(List<RecipeMatch> matches) {
         List<RecipeMatch> choices = matches.stream().filter(RecipeGuide::standardCraft).toList();
         return new CraftingScreen.Plans(choices.size(), page -> layout(choices.get(page - 1)));
     }
@@ -59,12 +58,17 @@ final class RecipeGuide {
         String id = itemId(target);
         if (query.kind() == Kind.COMPARE) {
             var machines = matches.stream().filter(MachineGuide::supported).toList();
-            return PlanComparison.page(query, id, displayName(target), choices.size(), machines.size(), page -> {
+            var inventory = InventoryCheck.capture();
+            var comparison = PlanComparison.page(query, id, displayName(target), choices.size(), machines.size(), page -> {
                 var plan = choices.at().apply(page).calculate(query.amount());
-                var stock = InventoryCheck.read(plan);
+                var stock = inventory.read(plan);
                 return PlanComparison.Cost.summarize(tr("工作台", "Crafting"), stock, plan.crafts(), false, false,
                         i -> LocalKnowledge.describeIngredient(plan.materials().get(i).ingredient(), false));
-            }, page -> MachineGuide.cost(machines.get(page - 1), id, query.amount()));
+            }, page -> MachineGuide.cost(machines.get(page - 1), id, query.amount(), inventory));
+            if (!comparison.isAvailable()) return comparison;
+            var compared = new ArrayList<>(comparison.lines());
+            compared.add(1, inventory.scope());
+            return new LocalAnswer(compared, null, comparison.links());
         }
         if (query.kind() == Kind.PROCESS || query.kind() == Kind.SUPPLY || query.kind() == Kind.MACHINE_CAPACITY)
             return MachineGuide.explain(target, query, matches);
@@ -110,30 +114,13 @@ final class RecipeGuide {
                 return new LocalAnswer(lines, null, links);
             }
             if (query.kind() == Kind.STOCK) {
-                var stock = InventoryCheck.read(plan);
-                lines.add(tr("背包可做 ", "Inventory covers ") + stock.readyCrafts() + "/" + plan.crafts()
-                        + tr(" 次  ·  只看主背包和快捷栏，不计返还", " crafts  ·  Main inventory and hotbar, no returns"));
-                for (int i = 0; i < plan.materials().size(); i++) {
-                    var material = plan.materials().get(i);
-                    int missing = stock.missing().get(i);
-                    lines.add((missing == 0 ? tr("已齐", "Ready") : tr("缺 ", "Need ") + missing)
-                            + "  " + LocalKnowledge.describeIngredient(material.ingredient(), false)
-                            + "  " + (material.required() - missing) + "/" + material.required());
-                }
+                var inventory = InventoryCheck.capture();
+                var stock = inventory.read(plan);
+                appendStock(lines, plan, stock, inventory.scope());
                 links.addFirst(new Link(tr("看图", "View"), new RecipeQuery(Kind.VIEW, id, query.amount(), query.page())));
             } else if (query.kind() == Kind.VIEW) {
                 links.addFirst(new Link(tr("材料清单", "Materials"), new RecipeQuery(Kind.PLAN, id, query.amount(), query.page())));
-                Minecraft game = Minecraft.getInstance();
-                var world = game.level;
-                // Wait for the chat screen to close before opening the read-only view.
-                game.tell(() -> {
-                    if (world == game.level && game.player != null && !game.player.isDeadOrDying()
-                            && (game.screen == null || game.screen instanceof ChatScreen
-                            || game.screen instanceof RecipeSearchScreen)) {
-                        game.setScreen(new CraftingScreen(layout, query.amount(), query.page(), choices,
-                                item -> plans(recipes.apply(item))));
-                    }
-                });
+                appendPlan(lines, layout, plan, query.amount());
             } else {
                 appendPlan(lines, layout, plan, query.amount());
                 links.addFirst(new Link(tr("看图", "View"), new RecipeQuery(Kind.VIEW, id, query.amount(), query.page())));
@@ -167,6 +154,19 @@ final class RecipeGuide {
             slots.add(ingredient.isEmpty() ? null : ingredient);
         }
         return new CraftingScreen.Layout(choice.result(), width, slots);
+    }
+
+    static void appendStock(List<String> lines, CraftPlan<Ingredient> plan, StockPlan stock, String scope) {
+        lines.add(scope);
+        lines.add(tr("背包可做 ", "Inventory covers ") + stock.readyCrafts() + "/" + plan.crafts()
+                + tr(" 次  ·  不计返还", " crafts  ·  No returns"));
+        for (int i = 0; i < plan.materials().size(); i++) {
+            var material = plan.materials().get(i);
+            int missing = stock.missing().get(i);
+            lines.add((missing == 0 ? tr("已齐", "Ready") : tr("缺 ", "Need ") + missing)
+                    + "  " + LocalKnowledge.describeIngredient(material.ingredient(), false)
+                    + "  " + (material.required() - missing) + "/" + material.required());
+        }
     }
 
     private static void appendPlan(List<String> lines, CraftingScreen.Layout layout, CraftPlan<Ingredient> plan, int amount) {
@@ -277,7 +277,7 @@ final class RecipeGuide {
             for (Item output : matches.subList(offset, end)) {
                 String label = Integer.toString(links.size() + 1);
                 String outputId = itemId(output);
-                lines.add(label + ". " + displayName(output) + "  (" + outputId + ")");
+                lines.add(label + ". " + displayName(output));
                 links.add(new Link(label, new RecipeQuery(Kind.RECIPE, outputId, 1, 1)));
             }
             lines.add(tr("按默认状态匹配，点编号查产物配方", "Default item state. Pick a number for recipes."));

@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
 /**
  * 本地数据：主手物品，以及主手或指定物品的运行时配方。
  *
- * <p>仅显式缺料核对读取主背包和快捷栏。主手信息实时读取。不采集坐标、私聊或存档路径。
+ * <p>仅按需核对主背包、快捷栏和当前玩家的已同步饰品背包。主手信息实时读取。不采集坐标、私聊或存档路径。
  * 配方按产物建立索引，配方同步或离开世界后作废。
  */
 public final class LocalKnowledge implements LocalAnswerProvider {
@@ -80,9 +80,22 @@ public final class LocalKnowledge implements LocalAnswerProvider {
     }
 
     @Override
-    public LocalAnswer answerPrivate(String question) {
-        RecipeQuery query = RecipeQuery.parse(question);
-        if (query == null) return answer(question);
+    public LocalAnswer answerPrivate(String question) { return resolvePrivate(question, false); }
+
+    @Override
+    public LocalAnswer prepareView(String question) { return resolvePrivate(question, true); }
+
+    private LocalAnswer resolvePrivate(String question, boolean graphical) {
+        RecipeQuery parsed = RecipeQuery.parse(question);
+        if (parsed == null) {
+            var request = LocalQuestion.parse(question);
+            if (request.kind() == LocalQuestion.HELD_RECIPE)
+                parsed = new RecipeQuery(RecipeQuery.Kind.RECIPE, "held", 1, 1);
+            else if (request.kind() == LocalQuestion.NAMED_RECIPE)
+                parsed = new RecipeQuery(RecipeQuery.Kind.RECIPE, request.target(), 1, 1);
+            else return answer(question);
+        }
+        var query = parsed;
         String error = query.error();
         if (error != null) return LocalAnswer.unavailable(error);
         Minecraft game = Minecraft.getInstance();
@@ -90,10 +103,11 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         if (game.player == null || game.level == null || connection == null) {
             return LocalAnswer.unavailable(tr("请先进入世界", "Join a world first."));
         }
-        Function<Item, LocalAnswer> lookup = item -> switch (query.kind()) {
-            case JEI, JEI_USES -> RecipeViewer.fromChat(item, query.kind() == RecipeQuery.Kind.JEI_USES);
-            case USES -> guide.uses(game, connection, item, query);
-            default -> guide.plan(item, query, input -> recipesFor(game, connection, input));
+        Function<Item, LocalAnswer> lookup = item -> {
+            if (graphical && query.kind() != RecipeQuery.Kind.JEI && query.kind() != RecipeQuery.Kind.JEI_USES)
+                return LocalAnswer.deferred(new RecipeQuery(query.kind(), itemId(item), query.amount(),
+                        query.page(), query.namespace()));
+            return lookup(item, query);
         };
         if (query.held()) {
             ItemStack held = game.player.getMainHandItem();
@@ -101,6 +115,27 @@ public final class LocalKnowledge implements LocalAnswerProvider {
             return lookup.apply(held.getItem());
         }
         return resolveItem(query.target(), null, lookup);
+    }
+
+    LocalAnswer lookup(Item item, RecipeQuery query) {
+        var game = Minecraft.getInstance();
+        var connection = game.getConnection();
+        if (connection == null || game.player == null || game.level == null)
+            return LocalAnswer.unavailable(tr("请先进入世界", "Join a world first."));
+        var resolved = new RecipeQuery(query.kind(), itemId(item), query.amount(), query.page(), query.namespace());
+        if (query.kind() == RecipeQuery.Kind.JEI || query.kind() == RecipeQuery.Kind.JEI_USES)
+            return RecipeViewer.fromChat(item, query.kind() == RecipeQuery.Kind.JEI_USES);
+        LocalAnswer answer = switch (query.kind()) {
+            case USES -> guide.uses(game, connection, item, resolved);
+            case RECIPE -> describeRecipes(game, item, connection, displayName(item));
+            default -> guide.plan(item, resolved, input -> recipesFor(game, connection, input));
+        };
+        return answer.withView(resolved);
+    }
+
+    mcassistant.ui.CraftingScreen.Plans crafts(Item item) {
+        var game = Minecraft.getInstance();
+        return RecipeGuide.plans(recipesFor(game, game.getConnection(), item));
     }
 
     public void invalidate() {
@@ -144,7 +179,7 @@ public final class LocalKnowledge implements LocalAnswerProvider {
 
     static String displayName(Item item) {
         String name = ChatText.flatten(defaultName(item));
-        return name.isBlank() ? itemId(item) : name;
+        return name.isBlank() || name.equals(item.getDescriptionId()) ? itemId(item) : name;
     }
 
     private void indexNames() {
@@ -270,7 +305,7 @@ public final class LocalKnowledge implements LocalAnswerProvider {
 
     private static LocalAnswer describeHeld(ItemStack held) {
         List<String> lines = new ArrayList<>();
-        lines.add(tr("主手物品：", "Main hand: ") + held.getHoverName().getString() + tr("（", " (") + itemId(held.getItem()) + tr("）", ")"));
+        lines.add(tr("主手物品：", "Main hand: ") + held.getHoverName().getString());
         StringBuilder count = new StringBuilder(tr("数量：", "Count: ")).append(held.getCount());
         if (held.isDamageableItem()) {
             count.append(tr("，耐久 ", ", durability ")).append(held.getMaxDamage() - held.getDamageValue())
@@ -291,7 +326,7 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         }
         List<RecipeMatch> matches = recipesFor(minecraft, connection, target);
         List<String> lines = new ArrayList<>();
-        lines.add(subject + tr("（", " (") + itemId(target) + tr("）", ")"));
+        lines.add(subject);
         if (matches.isEmpty()) {
             lines.add(tr("没有找到以它作为产物的已同步配方", "No synced recipe produces this item."));
             lines.add(tr("它可能由模组动态生成，或只能通过交易、掉落、结构获得（本地未收录）", "It may come from trades, loot, structures or a dynamic mod recipe."));
@@ -342,7 +377,17 @@ public final class LocalKnowledge implements LocalAnswerProvider {
         String method = switch (String.valueOf(serializer)) {
             case "minecraft:crafting_shapeless" -> tr("无序合成", "Shapeless crafting");
             case "minecraft:crafting_shaped" -> tr("有序合成", "Shaped crafting");
-            default -> typeKey == null ? tr("未知类型", "Unknown type") : typeKey.toString();
+            case "minecraft:smelting" -> tr("熔炉", "Smelting");
+            case "minecraft:blasting" -> tr("高炉", "Blasting");
+            case "minecraft:smoking" -> tr("烟熏炉", "Smoking");
+            case "minecraft:stonecutting" -> tr("切石机", "Stonecutting");
+            case "minecraft:campfire_cooking" -> tr("营火", "Campfire");
+            case "minecraft:smithing_transform", "minecraft:smithing_trim" -> tr("锻造台", "Smithing");
+            default -> {
+                String machine = mcassistant.core.local.CreateProcess.machine(String.valueOf(serializer));
+                yield !machine.isBlank() ? machine : typeKey == null ? tr("未知类型", "Unknown type")
+                        : typeKey.getPath().replace('_', ' ');
+            }
         };
         StringBuilder line = new StringBuilder();
         line.append(method)

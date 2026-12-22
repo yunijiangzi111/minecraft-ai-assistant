@@ -2,7 +2,7 @@ import groovy.json.JsonSlurper
 
 plugins { id 'java' }
 
-version = '0.7.5'
+version = '0.8.0'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
@@ -87,11 +87,27 @@ tasks.register('verifyReleaseJar') {
                 'mcassistant/core/local/BatchChance.class', 'mcassistant/probe/SupplySheet.class',
                 'mcassistant/core/local/CapacityReport.class', 'mcassistant/core/local/CreateProcess$Yield.class',
                 'mcassistant/core/local/PlanComparison.class',
+                'mcassistant/core/Thinking.class', 'mcassistant/core/ModelRoute.class',
+                'mcassistant/core/ModelReceipts.class', 'mcassistant/core/local/PrivateRequest.class',
+                'mcassistant/core/local/ShortcutCheck.class', 'mcassistant/core/local/TerminalSession.class',
+                'mcassistant/core/local/GalleryFiles.class', 'mcassistant/core/local/UseQuestion.class',
+                'mcassistant/probe/EquippedPacks.class', 'mcassistant/probe/RecipeDesk.class',
+                'mcassistant/ui/TerminalScreen.class', 'mcassistant/ui/JournalScreen.class',
+                'mcassistant/ui/PaletteScreen.class', 'mcassistant/ui/GalleryScreen.class',
+                'mcassistant/ui/ReportScreen.class', 'mcassistant/ui/SettingsScreen.class',
                 'mcassistant/ui/ProcessScreen.class', 'mcassistant/ui/QuantityPanel.class'
             ])
             def unexpected = names.findAll { !(it in resources || it ==~ /mcassistant\/[\w$\/]+\.class/) }
             assert unexpected.empty : "Unexpected release files: $unexpected"
             def readEntry = { name -> zip.getInputStream(zip.getEntry(name)).getText('UTF-8').normalize() }
+            def lang = { code -> new groovy.json.JsonSlurper().parseText(readEntry("assets/mcassistant_probe/lang/${code}.json")) }
+            def en = lang('en_us')
+            def zh = lang('zh_cn')
+            assert en.keySet() == zh.keySet()
+            assert ['ask', 'terminal', 'settings'].every { name ->
+                def key = 'key.mcassistant_probe.' + name
+                en[key]?.trim() && zh[key]?.trim()
+            }
             def metadataText = readEntry('META-INF/neoforge.mods.toml')
             assert metadataText.readLines().contains('version="' + releaseVersion + '"')
             assert metadataText.readLines().contains('modId="mcassistant_probe"')

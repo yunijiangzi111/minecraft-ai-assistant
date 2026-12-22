@@ -6,6 +6,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import mcassistant.core.QueryEngine;
 import mcassistant.core.local.RecipeQuery;
+import mcassistant.core.local.LocalQuestion;
+import mcassistant.core.local.PrivateRequest;
 import mcassistant.ui.UiText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
@@ -29,9 +31,9 @@ public final class ProbeSession {
         dispatcher.register(Commands.literal(name)
                 .executes(context -> {
                     if (UiText.english()) {
-                        local(runtime.modelStatus());
+                        local(runtime.modelStatus(name));
                         local("F8: choose a provider and enter your API key.");
-                        local("/ai <question> or /ds <question> — replies are private by default.");
+                        local("/ai uses your selection. /ds stays on DeepSeek. Try /ai terminal.");
                         local("/ai local recipe crafting table — private lookup, no API or search.");
                         recipeHelp();
                         local("/ai held or /ai recipe held — inspect your main hand.");
@@ -44,12 +46,13 @@ public final class ProbeSession {
                         local("Search sends the next regular question to DeepSeek Search.");
                         return 1;
                     }
-                    local(runtime.modelStatus() + "，/ds 与 /ai 使用同一配置");
+                    local(runtime.modelStatus(name));
+                    local("/ai 使用所选服务，/ds 固定 DeepSeek。/ai 终端 打开本机工具。");
                     local("/ai <问题>  回车直接提交，聊天框上的「公开问答」决定显示范围");
                     local("/ai 执行 /time set day  预览原版命令，点击确认后提交");
                     local("/ai local 配方 工作台  仅在本机查询，不联网、不公开");
                     recipeHelp();
-                    local("/ai 配方 <物品名或 ID>  关闭「联网搜索」时查询已同步配方");
+                    local("/ai 配方 <物品名或 ID>  优先查询已同步配方");
                     local("/ai 把我传送到要塞  房主点击确认后定位并传送");
                     local("/ai 让火不要再蔓延  描述目标，助手查询可用命令，点击确认后提交");
                     local("/ai 给我加1级经验等级  提案显示后可点击确认执行");
@@ -61,7 +64,7 @@ public final class ProbeSession {
                     return 1;
                 })
                 .then(Commands.literal("status").executes(context -> {
-                    local(runtime.modelStatus());
+                    local(runtime.modelStatus(name));
                     local(runtime.engine().status());
                     local(runtime.searchFlow().status());
                     return 1;
@@ -90,6 +93,7 @@ public final class ProbeSession {
                         }))
                         .executes(context -> {
                             runtime.engine().cancel();
+                            runtime.desk().invalidate();
                             runtime.searchFlow().invalidateModel();
                             local(UiText.tr("[AI] 已取消请求、待确认操作和联网搜索。已发送的请求仍可能计费。",
                                     "[AI] Requests, pending action and search cancelled. Sent requests may still be billed."));
@@ -102,29 +106,45 @@ public final class ProbeSession {
                 .then(Commands.literal("search")
                         .then(Commands.argument("query", StringArgumentType.greedyString())
                                 .executes(context -> {
+                                    String query = StringArgumentType.getString(context, "query");
+                                    if (isPrivate(query)) return localQuery(query);
                                     runtime.engine().cancelPreset();
                                     runtime.searchFlow().submit(StringArgumentType.getString(context, "query"),
-                                            runtime.engine().publicAnswers());
+                                            runtime.engine().publicAnswers(), runtime.route(name));
                                     return 1;
                                 })))
                 .then(Commands.argument("question", StringArgumentType.greedyString())
                         .executes(context -> {
                             String question = StringArgumentType.getString(context, "question");
-                            if (RecipeQuery.privateShortcut(question)) return localQuery(question);
+                            if (isPrivate(question)) return localQuery(question);
+                            if (LocalQuestion.parse(question).kind() != LocalQuestion.NONE) {
+                                runtime.searchFlow().invalidate();
+                            }
                             if (runtime.searchFlow().enabled()) {
                                 runtime.engine().cancelPreset();
-                                runtime.searchFlow().submit(question, runtime.engine().publicAnswers());
+                                runtime.searchFlow().submit(question, runtime.engine().publicAnswers(), runtime.route(name));
                             } else {
-                                runtime.engine().submit(question);
+                                runtime.engine().submit(question, runtime.route(name));
                             }
                             return 1;
                         })));
     }
 
+    private static boolean isPrivate(String text) {
+        return PrivateRequest.matches(text) || RecipeQuery.parse(text) != null
+                || text.matches("(?iU)(配方|recipes?)(?:(?:\\s+|[:：]).*)?");
+    }
+
     private int localQuery(String query) {
         // Disarm one-shot search even when the user supplied an incomplete local query.
         runtime.searchFlow().invalidate();
-        if (query.isBlank()) {
+        if (PrivateRequest.matches(query)) {
+            runtime.engine().cancelPreset();
+            runtime.desk().privateRequest(query);
+        } else if (query.strip().matches("(?i)(?:配方|recipes?|查用途|用途|uses)")) {
+            runtime.engine().cancelPreset();
+            runtime.desk().browseAfterChat(query.strip().matches("(?i)(?:查用途|用途|uses)"));
+        } else if (query.isBlank()) {
             recipeHelp();
             local(tr("[AI 本地] /ai local 手上是什么  ·  /ai local 配方 工作台",
                     "[AI Local] /ai local held  ·  /ai local recipe crafting table"));
@@ -135,6 +155,8 @@ public final class ProbeSession {
     }
 
     private static void recipeHelp() {
+        local(tr("/ai 终端  ·  /ai 方案  ·  /ai 饰品背包  ·  /ai 建筑搭配",
+                "/ai terminal  ·  /ai plans  ·  /ai backpack  ·  /ai palette"));
         local(tr("/ai 比方案 17 create:brass_ingot  ·  比较工作台和机械动力的缺料",
                 "/ai compareplans 17 create:brass_ingot  ·  compare crafting and Create shortages"));
         local(tr("/ai 能做多少 火把  ·  /ai 能加工多少 create:precision_mechanism  ·  按背包反查",

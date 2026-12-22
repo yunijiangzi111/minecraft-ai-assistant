@@ -34,6 +34,14 @@ public final class QueryEngine {
     private final RequestWorker background;
     private final Executor clientThread;
 
+    private ModelReceipts receipts = new ModelReceipts();
+    private Consumer<RecipeQuery> showGuide;
+    private BiConsumer<String, String> conversation = (q, a) -> {};
+
+    public void setReceipts(ModelReceipts value) { receipts = Objects.requireNonNull(value); }
+    public void setGuide(Consumer<RecipeQuery> presenter) { showGuide = Objects.requireNonNull(presenter); }
+    public void setConversation(BiConsumer<String, String> recorder) { conversation = Objects.requireNonNull(recorder); }
+
     private LocalAnswerProvider localProvider = question -> null;
     private Consumer<List<RecipeQuery.Link>> recipeLinks = links -> {};
 
@@ -115,15 +123,19 @@ public final class QueryEngine {
 
     /** 提交问答。会改变世界的操作都需要再确认。 */
     public void submit(String raw) {
-        submit(raw, false);
+        submit(raw, false, null);
+    }
+
+    public void submit(String raw, ModelRoute route) {
+        submit(raw, false, Objects.requireNonNull(route));
     }
 
     /** Read-only lookup. No model fallback, public output, command planning or execution. */
     public void submitLocal(String raw) {
-        submit(raw, true);
+        submit(raw, true, null);
     }
 
-    private void submit(String raw, boolean localOnly) {
+    private void submit(String raw, boolean localOnly, ModelRoute route) {
         cancelPreset();
         String question = raw == null ? "" : raw.strip();
         String error = questionError(question);
@@ -131,17 +143,25 @@ public final class QueryEngine {
             localChat.accept("[AI] " + error);
             return;
         }
-        String key = keySupplier.get();
+        String key = route == null ? keySupplier.get() : route.key();
         String searchKey = searchKeySupplier.get();
-        if (Redactor.hasSensitive(question, key, searchKey)) {
+        if (Redactor.hasSensitive(question, key, searchKey) || (route != null && Redactor.hasSensitive(question, keySupplier.get()))) {
             localChat.accept(tr("[AI] 问题包含疑似密钥或凭据，已拒绝提交", "[AI] Not sent: possible credentials in question."));
             return;
         }
         // An explicit command may itself contain words like "recipe". Preserve its arguments.
         boolean explicit = CommandRequest.explicit(question) != null;
-        LocalAnswer local = explicit ? null
-                : localOnly ? localProvider.answerPrivate(question) : localProvider.answer(question);
+        LocalAnswer local = null;
+        if (!explicit) {
+            if (!localOnly) local = localProvider.answer(question);
+            else if (showGuide != null) local = localProvider.prepareView(question);
+            else local = localProvider.answerPrivate(question);
+        }
         if (local != null) {
+            if (localOnly && local.view() != null && showGuide != null) {
+                showGuide.accept(local.view());
+                return;
+            }
             answerLocal(question, local, key, searchKey, !localOnly && publicAnswers);
             if (localOnly && local.isAvailable() && !local.links().isEmpty()) {
                 var safe = local.links().stream().filter(link -> !link.query().command().isEmpty()
@@ -160,7 +180,7 @@ public final class QueryEngine {
             if (intent.notice() != null) {
                 localChat.accept(tr("[AI 提案] ", "[AI Proposal] ") + intent.notice());
             } else {
-                askModel(question, key, searchKey, intent.expected());
+                askModel(question, key, searchKey, intent.expected(), route);
             }
             return;
         }
@@ -181,7 +201,18 @@ public final class QueryEngine {
             confirmationControls.accept(pendingCommand.token(), action.preview());
             return;
         }
-        askModel(question, key, searchKey, null);
+        askModel(question, key, searchKey, null, route);
+    }
+
+    /** Explicit export from a read-only screen. Never enters the network or public chat path. */
+    public void printPrivate(LocalAnswer answer) {
+        String key = keySupplier.get();
+        String search = searchKeySupplier.get();
+        answerLocal("", answer, key, search, false);
+        if (!answer.isAvailable()) return;
+        var safe = answer.links().stream().filter(link -> !link.query().command().isEmpty()
+                && !Redactor.hasSensitive(link.query().command(), key, search)).toList();
+        if (!safe.isEmpty()) recipeLinks.accept(safe);
     }
 
     private void answerLocal(String question, LocalAnswer answer, String key, String searchKey, boolean share) {
@@ -199,7 +230,8 @@ public final class QueryEngine {
         }
         int id = nextId++;
         if (!share) {
-            localChat.accept("[AI #" + id + tr(" 仅本机] ", " Private] ") + question);
+            if (!question.isBlank() && answer.view() == null)
+                localChat.accept("[AI #" + id + tr(" 仅本机] ", " Private] ") + question);
             localChat.accept("[AI #" + id + tr(" 本地] ", " Local] ") + ChatText.privateBody(joined));
             return;
         }
@@ -223,7 +255,7 @@ public final class QueryEngine {
         confirmationControls.accept(pending.token(), pending.command());
     }
 
-    private void askModel(String question, String key, String searchKey, LevelProposal expected) {
+    private void askModel(String question, String key, String searchKey, LevelProposal expected, ModelRoute route) {
         if (inFlight) {
             localChat.accept(tr("[AI] 上一个请求仍在进行，请稍后再试", "[AI] A request is still in progress."));
             return;
@@ -233,7 +265,12 @@ public final class QueryEngine {
             proposalUnavailable();
             return;
         }
-        AssistantSettings settings = settingsSupplier.get();
+        AssistantSettings settings = route == null ? settingsSupplier.get() : route.settings();
+        if (route != null && route.deepSeekOnly() && (!settings.isConfigured() || key == null || key.isBlank())) {
+            localChat.accept(tr("[AI] /ds 只用 DeepSeek。请按 F8 选择 DeepSeek，保存模型 ID 和该接口的 Key。本次未联网。",
+                    "[AI] /ds requires DeepSeek. Open F8 and save its model ID and key. Nothing was sent."));
+            return;
+        }
         if (settings == null || !settings.isConfigured()) {
             localChat.accept(tr("[AI] 尚未完成配置，请按 F8 打开设置", "[AI] Press F8 to configure a model."));
             return;
@@ -284,7 +321,7 @@ public final class QueryEngine {
             long start = System.nanoTime();
             ApiResult result = askSafely(settings, key, submittedQuestion, expected != null);
             long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
-            clientThread.execute(() -> finish(startedGeneration, id, settings.endpoint(), key, searchKey,
+            clientThread.execute(() -> finish(startedGeneration, id, settings, question, key, searchKey,
                     result, elapsedMs, expected, context, startedRevision));
         });
     }
@@ -293,34 +330,19 @@ public final class QueryEngine {
                         String key, String searchKey, String originalQuestion, String question) {}
 
     private void planCommand(Plan plan, String guide, String root) {
-        planCommand(plan, guide, root, false);
-    }
-
-    private void planCommand(Plan plan, String guide, String root, boolean retry) {
         background.execute(() -> {
             if (generation != plan.generation()) return;
             long start = System.nanoTime();
             ApiResult response;
             try {
-                response = client.plan(plan.settings().endpoint(), plan.settings().model(), plan.key(),
+                response = client.plan(plan.settings(), plan.key(),
                         plan.question(), guide, root != null);
             } catch (RuntimeException failure) {
                 response = ApiResult.failure(ApiOutcome.INVALID_RESPONSE);
             }
             ApiResult result = response;
             long elapsed = (System.nanoTime() - start) / 1_000_000;
-            clientThread.execute(() -> {
-                if (!retry && result != null && result.outcome() == ApiOutcome.INVALID_RESPONSE
-                        && generation == plan.generation() && proposalRevision == plan.revision()
-                        && Objects.equals(plan.context(), proposalContext.get())) {
-                    String hint = root == null ? tr("inspect_game_command，参数 root", "inspect_game_command (root)")
-                            : tr("preview_game_command，参数 command", "preview_game_command (command)");
-                    planCommand(plan, guide + tr("\n上次响应格式无效。需要操作时只返回一个工具调用：", "\nInvalid format. For an action return just one tool call: ") + hint
-                            + tr("，参数必须是单个字符串字段。", ". Use one string field."), root, true);
-                    return;
-                }
-                acceptPlan(plan, root, result, elapsed);
-            });
+            clientThread.execute(() -> acceptPlan(plan, root, result, elapsed));
         });
     }
 
@@ -330,23 +352,15 @@ public final class QueryEngine {
             inFlight = false;
             return;
         }
-        if (root == null && result != null && result.outcome() == ApiOutcome.TOOL_UNAVAILABLE) {
-            localChat.accept(tr("[AI] 当前模型接口未接受指令工具，本次按普通问答处理。", "[AI] Tools unavailable. Retrying as a plain chat request."));
-            background.execute(() -> {
-                if (generation != plan.generation()) return;
-                long start = System.nanoTime();
-                ApiResult answer = askSafely(plan.settings(), plan.key(), plan.question(), false);
-                long duration = (System.nanoTime() - start) / 1_000_000;
-                clientThread.execute(() -> acceptPlan(plan, "", answer, duration));
-            });
-            return;
-        }
         if (result == null || result.directive() == null) {
+            // A failed command inspection has no answer to share. Keep the original question private.
+            if (result == null || result.outcome() != ApiOutcome.SUCCESS) publicReply = false;
             (publicReply ? publicChat : localChat).accept("[AI #" + plan.id() + tr(" 提问] ", " Question] ") + plan.originalQuestion());
-            finish(generation, plan.id(), plan.settings().endpoint(), plan.key(), plan.searchKey(),
+            finish(generation, plan.id(), plan.settings(), plan.originalQuestion(), plan.key(), plan.searchKey(),
                     result, elapsed, null, plan.context(), plan.revision());
             return;
         }
+        receipts.record(plan.settings(), ModelReceipts.safe(result.returnedModel(), plan.key(), plan.searchKey()));
         String value = result.directive();
         if (value.startsWith("/")) value = value.substring(1);
         if (!Redactor.hasSensitive(value, plan.key(), plan.searchKey()) && validCommandText(value)) {
@@ -435,15 +449,16 @@ public final class QueryEngine {
     private ApiResult askSafely(AssistantSettings settings, String key, String question, boolean proposal) {
         try {
             return proposal
-                    ? client.proposeLevel(settings.endpoint(), settings.model(), key, question)
-                    : client.ask(settings.endpoint(), settings.model(), key, question);
+                    ? client.proposeLevel(settings, key, question)
+                    : client.ask(settings, key, question);
         } catch (RuntimeException e) {
             return ApiResult.failure(ApiOutcome.INVALID_RESPONSE);
         }
     }
 
-    private void finish(int startedGeneration, int id, String endpoint, String key, String searchKey,
+    private void finish(int startedGeneration, int id, AssistantSettings settings, String question, String key, String searchKey,
                         ApiResult result, long elapsedMs, LevelProposal expected, Object context, int startedRevision) {
+        String endpoint = settings.endpoint();
         ApiOutcome outcome = result == null ? ApiOutcome.INVALID_RESPONSE : result.outcome();
         if (startedGeneration != generation) {
             // 断线或换世界：丢弃迟到结果，只在诊断里留痕。
@@ -457,6 +472,7 @@ public final class QueryEngine {
             return;
         }
         Consumer<String> output = publicReply ? publicChat : localChat;
+        if (outcome == ApiOutcome.SUCCESS) receipts.record(settings, ModelReceipts.safe(result.returnedModel(), key, searchKey));
         if (outcome == ApiOutcome.SUCCESS && result != null && result.proposal() != null) {
             if (result.proposal().equals(expected)) {
                 previewProposal(expected, context, id);
@@ -485,6 +501,7 @@ public final class QueryEngine {
                 localChat.accept(tr("[AI 诊断] #", "[AI Diagnostics] #") + id + " INVALID_RESPONSE " + elapsedMs + "ms");
                 return;
             }
+            conversation.accept(question, readable);
             ChatText.replyLines(id, readable, publicReply).forEach(output);
             diagnostics.record("#" + id, ApiOutcome.SUCCESS, elapsedMs, endpoint);
             return;

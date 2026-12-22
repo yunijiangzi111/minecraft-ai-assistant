@@ -7,6 +7,9 @@ import mcassistant.ui.RecipeSearchScreen;
 import mcassistant.chatcmd.ChatCmdBridge;
 import mcassistant.core.AssistantSettings;
 import mcassistant.core.ModelProvider;
+import mcassistant.core.ModelRoute;
+import mcassistant.core.ModelReceipts;
+import mcassistant.core.local.TerminalSession;
 import mcassistant.core.Redactor;
 import mcassistant.core.local.RecipeQuery;
 import mcassistant.core.ChatApiClient;
@@ -54,6 +57,10 @@ public final class AssistantRuntime {
         return thread;
     });
 
+    private final ModelReceipts receipts = new ModelReceipts();
+    private final TerminalSession session = new TerminalSession();
+    private final RecipeDesk desk = new RecipeDesk(this, localKnowledge);
+    private AssistantSettings deepSeek;
     private AssistantSettings settings;
     private String startupNotice = "";
     private QueryEngine engine;
@@ -66,6 +73,14 @@ public final class AssistantRuntime {
         this.diagnostics = new Diagnostics(baseDir.resolve("logs").resolve("diagnostics.log"));
         this.settings = settingsStore.load();
         this.startupNotice = settingsStore.loadError();
+        AssistantSettings saved = profile(ModelProvider.DEEPSEEK).load();
+        // Pre-0.8 profiles intentionally omitted target names. Only the exact official endpoint
+        // of an existing saved profile may be rebound to this instance's own credential.
+        if (saved.isConfigured() && ModelProvider.DEEPSEEK.endpoint.equals(saved.endpoint())
+                && saved.credentialTarget().isEmpty()) {
+            saved = saved.withCredentialTarget(CredentialManager.targetFor(this.gameDir, saved.endpoint()));
+        }
+        deepSeek = ModelRoute.choose("ds", settings, saved);
     }
 
     public static AssistantRuntime createDefault() {
@@ -84,12 +99,41 @@ public final class AssistantRuntime {
         return settings;
     }
 
-    public String modelStatus() {
-        if (!settings.isConfigured() || Redactor.hasSensitive(settings.model(), currentKey(), searchKey())) {
-            return UiText.tr("[AI] 尚未配置有效模型，按 F8 设置", "[AI] Press F8 to configure a model.");
+    public TerminalSession session() { return session; }
+    public RecipeDesk desk() { return desk; }
+
+    public ModelRoute route(String command) {
+        return ModelRoute.forCommand(command, settings, deepSeek, gameDir, credentials::read);
+    }
+
+    /** Called when opening the UI or saving, never per frame. */
+    public String configuredId(String command) {
+        var route = route(command);
+        var selected = route.settings();
+        if (!selected.isConfigured() || Redactor.hasSensitive(selected.model(), route.key(), searchKey()))
+            return tr("未配置", "Not set");
+        return selected.model();
+    }
+
+    public String modelStatus() { return modelStatus("ai"); }
+
+    public String modelStatus(String command) {
+        var route = route(command);
+        var selected = route.settings();
+        String prefix = "/" + command + " · ";
+        if (!selected.isConfigured() || Redactor.hasSensitive(selected.model(), route.key(), searchKey())) {
+            return prefix + ("ds".equals(command) ? "DeepSeek · " : "")
+                    + tr("未配置，按 F8 设置", "Not configured. Press F8.");
         }
-        return "[AI] " + ModelProvider.of(settings.endpoint()).displayName(UiText.english()) + " · " + settings.model()
-                + (hasBoundKey() ? "" : UiText.tr("（未绑定 Key）", " (no key)"));
+        return prefix + tr("配置 ", "ID ") + selected.model()
+                + (route.key() == null ? tr("（未绑定 Key）", " (no key)") : "")
+                + tr("  ·  回传 ", "  ·  API ") + receipts.display(selected);
+    }
+
+    public String reportedModel(String endpoint, String model, String effort) {
+        var value = AssistantSettings.of(endpoint, model).withEffort(effort);
+        if (!value.isConfigured()) return tr("暂无回执", "No response yet");
+        return receipts.display(value.withCredentialTarget(CredentialManager.targetFor(gameDir, value.endpoint())));
     }
 
     private SettingsStore profile(ModelProvider provider) {
@@ -99,6 +143,7 @@ public final class AssistantRuntime {
 
     public AssistantSettings savedModel(ModelProvider provider) {
         if (settings.isConfigured() && ModelProvider.of(settings.endpoint()) == provider) return settings;
+        if (provider == ModelProvider.DEEPSEEK && deepSeek.isConfigured()) return deepSeek;
         AssistantSettings saved = profile(provider).load();
         return saved.isConfigured() && ModelProvider.of(saved.endpoint()) == provider
                 ? saved : provider.defaults();
@@ -211,6 +256,12 @@ public final class AssistantRuntime {
 
     /** 保存端点、模型 ID，并按需写入/更新 Key。返回给界面显示的结果文案。 */
     public SaveResult saveSettings(String endpoint, String model, String enteredKey) {
+        return saveSettings(endpoint, model, enteredKey, "", true);
+    }
+
+    public SaveResult saveSettings(String endpoint, String model, String enteredKey, String effort, boolean activate) {
+        if (!activate && !ModelProvider.DEEPSEEK.endpoint.equals(endpoint))
+            return new SaveResult(false, tr("仅 DeepSeek 可单独保存为 /ds", "Only DeepSeek can be saved for /ds."));
         String endpointError = ModelProvider.endpointError(endpoint);
         if (endpointError != null) {
             return new SaveResult(false, endpointError);
@@ -226,7 +277,7 @@ public final class AssistantRuntime {
                 return new SaveResult(false, keyError);
             }
         }
-        AssistantSettings candidate = AssistantSettings.of(endpoint, model);
+        AssistantSettings candidate = AssistantSettings.of(endpoint, model).withEffort(effort);
         String target = CredentialManager.targetFor(gameDir, candidate.endpoint());
         String keyForEndpoint = key.isEmpty() ? credentials.read(target) : key;
         if (keyForEndpoint == null) {
@@ -242,17 +293,27 @@ public final class AssistantRuntime {
                 || Redactor.hasSensitive(candidate.endpoint(), currentKey())) {
             return new SaveResult(false, tr("地址或模型 ID 包含疑似密钥，请检查输入框", "Possible credentials in the URL or model ID."));
         }
+        boolean active = activate || candidate.endpoint().equals(settings.endpoint());
+        candidate = candidate.withCredentialTarget(target);
         try {
-            // 为旧版配置补存上一次的选择。这里只写公开的端点和模型 ID。
-            if (settings.isConfigured() && !Redactor.hasSensitive(settings.model(), currentKey(), searchKey())) {
-                profile(ModelProvider.of(settings.endpoint())).save(settings.withCredentialTarget(""));
+            if (active) {
+                if (settings.isConfigured() && !settings.endpoint().equals(candidate.endpoint())
+                        && !Redactor.hasSensitive(settings.model(), currentKey(), searchKey())) {
+                    profile(ModelProvider.of(settings.endpoint())).save(settings);
+                }
+                settingsStore.save(candidate);
+            } else {
+                profile(ModelProvider.DEEPSEEK).save(candidate);
             }
-            settingsStore.save(candidate.withCredentialTarget(target));
         } catch (IOException e) {
             return new SaveResult(false, tr("保存配置失败：", "Failed to save settings: ") + e.getClass().getSimpleName());
         }
-        if (!key.isEmpty()) credentials.write(target, key);
-        settings = candidate.withCredentialTarget(target);
+        if (!key.isEmpty()) {
+            credentials.write(target, key);
+            receipts.forget(candidate.endpoint());
+        }
+        if (active) settings = candidate;
+        if (ModelProvider.DEEPSEEK.endpoint.equals(candidate.endpoint())) deepSeek = candidate;
         invalidateModel();
         localKnowledge.invalidate();
         String notice = credentials.notice();
@@ -280,12 +341,18 @@ public final class AssistantRuntime {
             settings = settings.withCredentialTarget("");
             invalidateModel();
         }
+        if (ModelProvider.DEEPSEEK.endpoint.equals(endpoint)) {
+            deepSeek = deepSeek.withCredentialTarget("");
+            invalidateModel();
+        }
+        receipts.forget(endpoint);
         if (!credentials.delete(target)) return new SaveResult(false, tr("系统凭据删除未确认，请重启后检查", "Could not confirm deletion. Check after restarting."));
         return new SaveResult(true, tr("已删除所选接口的 Key", "Key deleted for this endpoint."));
     }
 
     public void invalidateLocalData() {
         localKnowledge.invalidate();
+        desk.invalidate();
     }
 
     public QueryEngine engine() {
@@ -294,6 +361,9 @@ public final class AssistantRuntime {
             engine = new QueryEngine(this::localLine, this::publicLine, this::settings, this::currentKey,
                     this::searchKey, new ChatApiClient(), diagnostics, background, minecraft);
             engine.setLocalProvider(localKnowledge);
+            engine.setReceipts(receipts);
+            engine.setConversation(session::record);
+            engine.setGuide(desk::present);
             engine.setRecipeLinks(this::localRecipeLinks);
             engine.setCommandRunner(this::runCommand);
             engine.setProposalChecks(this::proposalContext, this::proposalAllowed);
@@ -310,6 +380,8 @@ public final class AssistantRuntime {
             searchFlow = new SearchFlow(this::localLine, this::publicLine, this::settings, this::currentKey,
                     this::searchKey, new SearchApiClient(), new ChatApiClient(), diagnostics,
                     background, minecraft);
+            searchFlow.setReceipts(receipts);
+            searchFlow.setConversation(session::record);
         }
         return searchFlow;
     }
@@ -409,13 +481,15 @@ public final class AssistantRuntime {
     }
 
     public void resetSession() {
+        receipts.clear();
+        session.clear();
         if (engine != null) {
             engine.reset();
         }
         if (searchFlow != null) {
             searchFlow.reset();
         }
-        localKnowledge.invalidate();
+        invalidateLocalData();
         ChatCmdBridge.resetSession();
     }
 
@@ -427,17 +501,22 @@ public final class AssistantRuntime {
         if (searchFlow != null) {
             searchFlow.invalidate();
         }
-        localKnowledge.invalidate();
+        invalidateLocalData();
         ChatCmdBridge.resetSession();
     }
 
     public void openRecipes(String draft) {
         Minecraft game = Minecraft.getInstance();
         if (game.player == null || game.level == null) return;
-        game.setScreen(new RecipeSearchScreen(draft, localKnowledge::findItems, localKnowledge::processes, query -> {
+        desk.browse(draft, null);
+    }
+
+    public void openTerminal(String draft) {
+        Minecraft game = Minecraft.getInstance();
+        if (game.player != null && game.level != null) {
             searchFlow().invalidate();
-            engine().submitLocal(query);
-        }));
+            game.setScreen(new mcassistant.ui.TerminalScreen(this, draft));
+        }
     }
 
     public void setPublicAnswers(boolean enabled) {

@@ -10,7 +10,11 @@ import java.util.regex.Pattern;
  * 普通配置（非秘密）：完整 HTTPS 端点、模型 ID、凭据引用。
  * 这里不得出现任何 API Key；凭据只存放在 Windows 凭据管理器中，按本实例与完整端点区分。
  */
-public record AssistantSettings(String endpoint, String model, String credentialTarget) {
+public record AssistantSettings(String endpoint, String model, String credentialTarget, String effort) {
+    public AssistantSettings(String endpoint, String model, String credentialTarget) {
+        this(endpoint, model, credentialTarget, "");
+    }
+
     public static final AssistantSettings EMPTY = new AssistantSettings("", "", "");
     public static final int MAX_ENDPOINT_CHARS = 512;
     public static final int MAX_MODEL_CHARS = 128;
@@ -24,6 +28,7 @@ public record AssistantSettings(String endpoint, String model, String credential
         endpoint = endpoint == null ? "" : endpoint.strip();
         model = model == null ? "" : model.strip();
         credentialTarget = credentialTarget == null ? "" : credentialTarget.strip();
+        effort = Thinking.valid(endpoint, model, effort);
     }
 
     public static AssistantSettings of(String endpoint, String model) {
@@ -31,7 +36,11 @@ public record AssistantSettings(String endpoint, String model, String credential
     }
 
     public AssistantSettings withCredentialTarget(String target) {
-        return new AssistantSettings(endpoint, model, target);
+        return new AssistantSettings(endpoint, model, target, effort);
+    }
+
+    public AssistantSettings withEffort(String value) {
+        return new AssistantSettings(endpoint, model, credentialTarget, value);
     }
 
     public boolean isConfigured() {

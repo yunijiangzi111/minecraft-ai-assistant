@@ -3,10 +3,16 @@ package mcassistant.probe;
 import com.mojang.blaze3d.platform.InputConstants;
 import mcassistant.chatcmd.ChatCmdBridge;
 import mcassistant.core.Messages;
+import mcassistant.core.local.ShortcutCheck;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
+import org.lwjgl.glfw.GLFW;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.stream.Collectors;
 import mcassistant.ui.ChatToolbar;
-import mcassistant.ui.CraftingScreen;
-import mcassistant.ui.ProcessScreen;
-import mcassistant.ui.RecipeSearchScreen;
+import mcassistant.ui.GuidePanel;
 import mcassistant.ui.SettingsScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -40,7 +46,12 @@ public final class AssistantProbe {
     private final ChatToolbar toolbar;
     private final KeyMapping settingsKey = new KeyMapping(
             "key.mcassistant_probe.settings", InputConstants.KEY_F8, "key.categories.misc");
-    private boolean noticeShown;
+    private final KeyMapping askKey = new KeyMapping("key.mcassistant_probe.ask", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PERIOD, "key.categories.misc");
+    private final KeyMapping terminalKey = new KeyMapping("key.mcassistant_probe.terminal", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_COMMA, "key.categories.misc");
+    private final Map<String, String> conflicts = new HashMap<>();
+    private boolean noticeShown, checkKeys;
 
     public AssistantProbe(IEventBus modEventBus) {
         ChatCmdBridge.register(modEventBus, ModList.get().isLoaded(ChatCmdBridge.STANDALONE_MOD_ID));
@@ -60,6 +71,8 @@ public final class AssistantProbe {
 
     private void registerKeys(RegisterKeyMappingsEvent event) {
         event.register(settingsKey);
+        event.register(askKey);
+        event.register(terminalKey);
     }
 
     private void registerCommands(RegisterClientCommandsEvent event) {
@@ -72,6 +85,24 @@ public final class AssistantProbe {
             return;
         }
         Messages.setLanguage(minecraft.getLanguageManager().getSelected());
+        if (minecraft.screen != null) checkKeys = true;
+        else if (checkKeys && minecraft.player != null && minecraft.level != null) {
+            checkKeys = false;
+            checkBindings(minecraft);
+        }
+        while (askKey.consumeClick()) {
+            if (minecraft.screen == null && minecraft.player != null && minecraft.level != null) {
+                checkBindings(minecraft);
+                // Supply the prefix directly to vanilla. No synthetic keys, clipboard or IME changes.
+                if (!conflicts.containsKey(askKey.getName())) minecraft.setScreen(new ChatScreen(ShortcutCheck.DRAFT));
+            }
+        }
+        while (terminalKey.consumeClick()) {
+            if (minecraft.screen == null && minecraft.player != null && minecraft.level != null) {
+                checkBindings(minecraft);
+                if (!conflicts.containsKey(terminalKey.getName())) runtime.openTerminal(null);
+            }
+        }
         while (settingsKey.consumeClick()) {
             if (minecraft.screen == null) {
                 minecraft.setScreen(new SettingsScreen(runtime));
@@ -80,6 +111,29 @@ public final class AssistantProbe {
         if (!noticeShown && !runtime.startupNotice().isEmpty() && minecraft.gui != null) {
             noticeShown = true;
             minecraft.gui.getChat().addMessage(Component.literal("[AI] " + runtime.startupNotice()));
+        }
+    }
+
+    private void checkBindings(Minecraft game) {
+        var bindings = Arrays.stream(game.options.keyMappings)
+                .map(key -> new ShortcutCheck.Binding(key.getName(), key.getKey().getName())).toList();
+        for (var key : java.util.List.of(askKey, terminalKey)) {
+            var result = ShortcutCheck.inspect(key.getName(), key.getKey().getName(), bindings);
+            if (!result.blocked()) {
+                conflicts.remove(key.getName());
+                continue;
+            }
+            String signature = key.getKey().getName() + result.conflicts() + result.suggestion();
+            if (signature.equals(conflicts.put(key.getName(), signature))) continue;
+            String others = result.conflicts().stream().limit(3).map(name -> Component.translatable(name).getString())
+                    .collect(Collectors.joining(Messages.tr("、", ", ")));
+            String suggestion = result.suggestion().isBlank() ? Messages.tr("请在控制设置中更改键位。", "Rebind in Controls.")
+                    : Messages.tr("建议在控制设置中改为 ", "Try this free key in Controls: ")
+                    + InputConstants.getKey(result.suggestion()).getDisplayName().getString();
+            String text = "[AI] " + Component.translatable(key.getName()).getString()
+                    + " (" + key.getTranslatedKeyMessage().getString() + ")" + Messages.tr(" 与 ", " conflicts with ")
+                    + others + Messages.tr(" 冲突，已暂停此快捷键。", ". Shortcut paused. ") + suggestion;
+            game.gui.getChat().addMessage(Component.literal(text).withStyle(net.minecraft.ChatFormatting.GOLD));
         }
     }
 
@@ -102,10 +156,14 @@ public final class AssistantProbe {
     }
 
     private void onLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+        checkKeys = true;
+        conflicts.clear();
         runtime.resetSession();
     }
 
     private void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        conflicts.clear();
+        checkKeys = false;
         runtime.resetSession();
     }
 
@@ -117,7 +175,6 @@ public final class AssistantProbe {
         runtime.invalidateLocalData();
         // An open guide holds a snapshot of the old recipes and their ingredients.
         Minecraft game = Minecraft.getInstance();
-        if (game.screen instanceof CraftingScreen || game.screen instanceof ProcessScreen
-                || game.screen instanceof RecipeSearchScreen) game.setScreen(null);
+        if (game.screen instanceof GuidePanel) game.setScreen(null);
     }
 }

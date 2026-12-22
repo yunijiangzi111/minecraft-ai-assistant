@@ -76,7 +76,7 @@ public record StockPlan(int readyCrafts, List<Integer> missing) {
         return result;
     }
 
-    // Small bounded bipartite network (36 slots, up to 64 distinct demands).
+    // Bounded bipartite network (main inventory plus readable equipped stacks).
     // Reverse edges let a substitute free a stack needed by a more specific ingredient.
     private static void supply(int[][] graph, CraftPlan<?> plan, int batches) {
         int sink = graph.length - 1, rows = plan.materials().size();

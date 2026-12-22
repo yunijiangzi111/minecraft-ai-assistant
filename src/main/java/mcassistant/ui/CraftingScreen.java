@@ -5,6 +5,8 @@ import static mcassistant.ui.UiText.tr;
 import mcassistant.core.local.CraftPlan;
 import mcassistant.core.local.StockPlan;
 import mcassistant.probe.InventoryCheck;
+import mcassistant.probe.RecipeDesk;
+import net.minecraft.client.gui.screens.Screen;
 import mcassistant.core.local.RecipeQuery;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -30,22 +32,25 @@ public final class CraftingScreen extends QuantityPanel {
     private final Function<Item, Plans> lookup;
     private final CraftingScreen parent;
     private final int depth;
-    private final RecipeSearchScreen browser;
+    private final Screen browser;
+    private final RecipeDesk desk;
+    private String scope = "";
     private int amount, page, first;
     private Layout layout;
     private CraftPlan<Ingredient> plan;
     private final int[] options = new int[9];
     private int errorTicks;
     private StockPlan stock;
-    private int refreshTicks;
     private String notice = "";
 
-    public CraftingScreen(Layout layout, int amount, int page, Plans plans, Function<Item, Plans> lookup) {
-        this(layout, amount, page, plans, lookup, null);
+    public CraftingScreen(Layout layout, int amount, int page, Plans plans, Function<Item, Plans> lookup,
+                          RecipeDesk desk, Screen browser, boolean check) {
+        this(layout, amount, page, plans, lookup, desk, browser, null);
+        if (check) refreshStock();
     }
 
     private CraftingScreen(Layout layout, int amount, int page, Plans plans, Function<Item, Plans> lookup,
-                           CraftingScreen parent) {
+                           RecipeDesk desk, Screen browser, CraftingScreen parent) {
         super(Component.literal(tr("合成图解", "Crafting guide")));
         this.layout = layout;
         this.amount = amount;
@@ -54,18 +59,18 @@ public final class CraftingScreen extends QuantityPanel {
         this.lookup = lookup;
         this.parent = parent;
         this.depth = parent == null ? 0 : parent.depth + 1;
-        this.browser = parent != null ? parent.browser
-                : net.minecraft.client.Minecraft.getInstance().screen instanceof RecipeSearchScreen search ? search : null;
+        this.browser = browser;
+        this.desk = desk;
         this.plan = layout.calculate(amount);
     }
 
     @Override
     protected void init() {
         super.init();
-        if (parent != null) {
-            control(13, 12, "<", tr("返回上一级", "Back to previous recipe"), () -> minecraft.setScreen(parent));
+        if (parent != null || browser != null) {
+            control(13, 12, "<", tr("返回上一级", "Back to previous recipe"), this::onClose);
         }
-        control(277, 12, "×", tr("关闭", "Close"), this::onClose);
+        control(277, 12, "×", tr("关闭", "Close"), () -> minecraft.setScreen(null));
         if (plans.size() > 1) {
             control(195, 12, "<", tr("上一方案", "Previous plan"), () -> switchTo(page - 1)).active = page > 1;
             control(252, 12, ">", tr("下一方案", "Next plan"), () -> switchTo(page + 1)).active = page < plans.size();
@@ -77,19 +82,31 @@ public final class CraftingScreen extends QuantityPanel {
             });
         }
         control(185, 46, 59, stock == null ? tr("查缺料", "Missing") : tr("看用量", "Totals"),
-                tr("仅本机核对主背包与快捷栏，替代品合并计算，不计容器返还",
-                        "Check inventory and hotbar privately. Alternatives count together. No returns."), () -> {
+                tr("按需读取主背包、快捷栏和已同步的饰品背包，点击切换后重新计算",
+                        "Check inventory, hotbar and readable equipped packs. Toggle to recalculate."), () -> {
                     if (stock == null) refreshStock();
                     else stock = null;
                     rebuildWidgets();
                 });
         quantity(() -> amount, this::setAmount);
+        actions(() -> desk.plans(this), () -> desk.uses(layout.result(), this), () -> {
+            if (stock == null) desk.send(query());
+            else desk.sendStock(query(), plan, stock, scope);
+        });
+        remember();
     }
+
+    private RecipeQuery query() {
+        return desk.query(layout.result(), stock == null ? RecipeQuery.Kind.VIEW : RecipeQuery.Kind.STOCK, amount, page);
+    }
+
+    private void remember() { desk.remember(query(), 95); }
 
     private void refreshStock() {
         try {
-            stock = InventoryCheck.read(plan);
-            refreshTicks = 10;
+            var inventory = InventoryCheck.capture();
+            stock = inventory.read(plan);
+            scope = inventory.scope();
         } catch (RuntimeException unreadable) {
             stock = null;
             warn(tr("无法核对背包", "Inventory unavailable"));
@@ -101,6 +118,7 @@ public final class CraftingScreen extends QuantityPanel {
         plan = layout.calculate(amount);
         errorTicks = 0;
         if (stock != null) refreshStock();
+        remember();
     }
 
     private void switchTo(int next) {
@@ -135,7 +153,7 @@ public final class CraftingScreen extends QuantityPanel {
         for (int i = 1; i <= children.size(); i++) {
             CraftingScreen child;
             try {
-                child = new CraftingScreen(children.at().apply(i), needed, i, children, lookup, this);
+                child = new CraftingScreen(children.at().apply(i), needed, i, children, lookup, desk, browser, this);
             } catch (RuntimeException unsupported) {
                 continue;
             }
@@ -147,7 +165,8 @@ public final class CraftingScreen extends QuantityPanel {
 
     @Override
     public void onClose() {
-        if (browser != null && minecraft.level != null && minecraft.player != null) minecraft.setScreen(browser);
+        if (minecraft.level != null && minecraft.player != null && (browser != null || parent != null))
+            minecraft.setScreen(parent != null ? parent : browser);
         else super.onClose();
     }
 
@@ -155,10 +174,6 @@ public final class CraftingScreen extends QuantityPanel {
     public void tick() {
         if (errorTicks > 0) errorTicks--;
         if (minecraft.level == null || minecraft.player == null) onClose();
-        else if (stock != null && --refreshTicks <= 0) {
-            refreshStock();
-            if (stock == null) rebuildWidgets();
-        }
     }
 
     @Override
@@ -176,13 +191,17 @@ public final class CraftingScreen extends QuantityPanel {
         int highlight = -1;
         int x = mouseX - left, y = mouseY - top;
         ItemStack result = layout.result();
-        int start = parent == null ? 13 : 38;
+        int start = parent == null && browser == null ? 13 : 38;
         rect(g, start, 10, 24, 24, 0xff465351);
         g.renderOutline(left + start, top + 10, 24, 24, GOLD);
         g.renderItem(result, left + start + 4, top + 14);
         if (inside(x, y, start, 10, 24, 24)) hovered = result;
         text(g, fit(result.getHoverName().getString(), (plans.size() > 1 ? 155 : 236) - start), start + 32, 11, PAPER);
-        text(g, tr("每次产出 ", "Per craft  ") + result.getCount() + tr("  /  仅本机", "  /  Local"), start + 32, 25, MUTED);
+        String subtitle = stock == null ? tr("每次产出 ", "Per craft  ") + result.getCount() + tr("  /  仅本机", "  /  Local") : scope;
+        int allowed = (plans.size() > 1 ? 155 : 236) - start;
+        text(g, fit(subtitle, allowed), start + 32, 25, stock == null ? MUTED : GOLD);
+        if (inside(x, y, start + 32, 10, allowed, 27))
+            setTooltipForNextRenderPass(Component.literal(result.getHoverName().getString() + "\n" + subtitle));
         if (plans.size() > 1) centered(g, page + "/" + plans.size(), 233, 18, GOLD);
         text(g, layout.width() == 0 ? tr("无序合成", "Shapeless") : tr("工作台摆法", "Crafting grid"), 14, 51, MINT);
         text(g, stock == null ? tr("材料清单", "Materials") : tr("背包缺口", "Shortfall"), 126, 51, MINT);

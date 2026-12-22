@@ -119,7 +119,7 @@ final class MachineGuide {
             lines.add(CreateProcess.machine(type) + tr("  ·  含特殊材料或结果，无法可靠换算。请核对原配方。",
                     "  ·  Unsupported ingredients or results. Check the original recipe."));
         }
-        lines.add(tr("配方 ID  ", "Recipe ID  ") + match.holder().id());
+        if (!capacity && !supply) lines.add(tr("配方来源  ", "From  ") + match.holder().id().getNamespace());
         return new LocalAnswer(lines, null, links);
     }
 
@@ -144,8 +144,8 @@ final class MachineGuide {
                 run.separate());
     }
 
-    static PlanComparison.Cost cost(RecipeMatch match, String id, int amount) {
-        var sheet = supplies(match, id, amount, 95);
+    static PlanComparison.Cost cost(RecipeMatch match, String id, int amount, InventoryCheck.Snapshot snapshot) {
+        var sheet = supplies(match, id, amount, 95, snapshot);
         if (sheet.batches() < 1 || sheet.parts().isEmpty()) return null;
         var stock = new StockPlan(sheet.ready(), sheet.parts().stream().map(SupplySheet.Part::missing).toList());
         return PlanComparison.Cost.summarize(sheet.machine(), stock, sheet.batches(),
@@ -153,6 +153,11 @@ final class MachineGuide {
     }
 
     private static SupplySheet supplies(RecipeMatch match, String id, int amount, int confidence) {
+        return supplies(match, id, amount, confidence, InventoryCheck.capture());
+    }
+
+    private static SupplySheet supplies(RecipeMatch match, String id, int amount, int confidence,
+                                        InventoryCheck.Snapshot snapshot) {
         String type = type(match);
         try {
             if (type.equals("create:mechanical_crafting") && match.holder().value() instanceof ShapedRecipe shaped) {
@@ -160,9 +165,9 @@ final class MachineGuide {
                 var pattern = pattern(shaped, perBatch, amount);
                 return SupplySheet.read(CreateProcess.machine(type) + "  " + shaped.getWidth() + "×" + shaped.getHeight(),
                         tr("加工 ", "Batches ") + pattern.batches() + tr(" 次，产出 ", ", yield ") + (long) pattern.batches() * perBatch,
-                        false, pattern.batches(), pattern.counts(), List.of());
+                        false, pattern.batches(), pattern.counts(), List.of(), snapshot);
             }
-            return SupplySheet.read(CreateProcess.supplies(encode(match), id, amount, MachineGuide::name, confidence));
+            return SupplySheet.read(CreateProcess.supplies(encode(match), id, amount, MachineGuide::name, confidence), snapshot);
         } catch (BatchChance.TooManyAttempts e) {
             return new SupplySheet(CreateProcess.machine(type),
                     tr("预计超过 100 万次，请降低目标。", "Over 1,000,000 attempts. Lower the target."),
@@ -185,7 +190,7 @@ final class MachineGuide {
             var members = BuiltInRegistries.FLUID.getTag(tag).orElseThrow();
             if (members.size() == 0) throw new IllegalArgumentException("Empty fluid tag");
             String label = members.get(0).value().getFluidType().getDescription().getString();
-            return label + " (#" + tag.location() + ")";
+            return members.size() == 1 ? label : label + tr(" 等 ", " (one of ") + members.size() + tr(" 种", ")");
         }
         if (key.startsWith("~")) {
             var id = ResourceLocation.parse(key.substring(1));

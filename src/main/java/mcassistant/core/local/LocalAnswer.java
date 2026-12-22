@@ -9,7 +9,19 @@ import java.util.List;
  * @param links             仅供本地配方翻页和查询的按钮
  * @param unavailableReason 有本地入口但数据不够时的说明；此时不发任何请求，也不公开
  */
-public record LocalAnswer(List<String> lines, String unavailableReason, List<RecipeQuery.Link> links) {
+public record LocalAnswer(List<String> lines, String unavailableReason, List<RecipeQuery.Link> links,
+                          RecipeQuery view) {
+    public LocalAnswer(List<String> lines, String reason, List<RecipeQuery.Link> links) {
+        this(lines, reason, links, null);
+    }
+
+    public static LocalAnswer deferred(RecipeQuery query) {
+        return new LocalAnswer(List.of(), null, List.of(), query);
+    }
+
+    public LocalAnswer withView(RecipeQuery query) {
+        return new LocalAnswer(lines, unavailableReason, links, query);
+    }
 
     public LocalAnswer(List<String> lines, String unavailableReason) {
         this(lines, unavailableReason, List.of());

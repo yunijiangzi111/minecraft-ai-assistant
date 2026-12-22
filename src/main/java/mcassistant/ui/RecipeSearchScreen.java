@@ -4,6 +4,9 @@ import static mcassistant.ui.UiText.tr;
 
 import mcassistant.core.local.ItemCatalog.Entry;
 import mcassistant.probe.RecipeViewer;
+import mcassistant.probe.RecipeDesk;
+import mcassistant.core.local.RecipeQuery;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
@@ -17,14 +20,14 @@ import net.minecraft.client.gui.components.Tooltip;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Search stays in memory. Only a selected registry ID is submitted to the private lookup path. */
 public final class RecipeSearchScreen extends GuidePanel {
     private final String draft;
     private final Function<String, List<Entry>> find;
-    private final Consumer<String> submit;
+    private final RecipeDesk desk;
+    private final Screen parent;
     private final Function<Item, ProcessScreen.Plans> processes;
     private final ProcessScreen.Plans[] machines = new ProcessScreen.Plans[PER_PAGE];
     private final AbstractButton[] views = new AbstractButton[PER_PAGE], uses = new AbstractButton[PER_PAGE];
@@ -37,11 +40,12 @@ public final class RecipeSearchScreen extends GuidePanel {
     private int page;
 
     public RecipeSearchScreen(String draft, Function<String, List<Entry>> find,
-                              Function<Item, ProcessScreen.Plans> processes, Consumer<String> submit) {
+                              Function<Item, ProcessScreen.Plans> processes, RecipeDesk desk, Screen parent) {
         super(Component.literal(tr("本地配方", "Local recipes")));
         this.draft = draft;
         this.find = find;
-        this.submit = submit;
+        this.desk = desk;
+        this.parent = parent;
         this.processes = processes;
     }
 
@@ -50,7 +54,9 @@ public final class RecipeSearchScreen extends GuidePanel {
         super.init();
         nameWidth = RecipeViewer.available() ? 116 : 155;
         String term = input == null ? "" : input.getValue();
-        control(277, 9, "×", tr("返回聊天", "Return to chat"), this::onClose);
+        control(116, 9, 72, tr("我的方案", "My plans"), tr("查看刚创建的方案与缺料", "Recent plans and shortages"),
+                () -> desk.plans(this));
+        control(277, 9, "×", tr("返回", "Back"), this::onClose);
         input = addRenderableWidget(new EditBox(font, left + 13, top + 34, 225, 18,
                 Component.literal(tr("物品名或 ID", "Item name or ID"))));
         input.setMaxLength(128);
@@ -72,7 +78,7 @@ public final class RecipeSearchScreen extends GuidePanel {
                     () -> RecipeViewer.open(icons[row], hasShiftDown()));
             views[i] = control(201, y, 44, tr("图解", "View"), tr("查看工作台摆法或机械动力工序", "Show crafting grid or Create process"),
                     () -> select(row, true));
-            uses[i] = control(250, y, 44, tr("用途", "Uses"), tr("在聊天栏列出用途", "List uses in chat"),
+            uses[i] = control(250, y, 44, tr("用途", "Uses"), tr("打开本机用途页面", "Browse uses on screen"),
                     () -> select(row, false));
         }
         previous = control(12, 190, "<", tr("上页", "Previous"), () -> showPage(page - 1));
@@ -120,23 +126,8 @@ public final class RecipeSearchScreen extends GuidePanel {
     private void select(int row, boolean view) {
         int index = page * PER_PAGE + row;
         if (index >= items.size()) return;
-        if (view && machines[row] != null) {
-            String id = items.get(index).id();
-            minecraft.setScreen(new ProcessScreen(this, icons[row], machines[row], amount -> {
-                minecraft.setScreen(this);
-                send(tr("图解 ", "view ") + amount + " " + id);
-            }));
-            return;
-        }
-        send((view ? tr("图解 ", "view ") : tr("用途 ", "uses ")) + items.get(index).id());
-    }
-
-    private void send(String query) {
-        submit.accept(query);
-        // Successful views replace this screen on the next client task. Otherwise show chat feedback.
-        minecraft.tell(() -> {
-            if (minecraft.screen == this) onClose();
-        });
+        var kind = !view ? RecipeQuery.Kind.USES : machines[row] != null ? RecipeQuery.Kind.PROCESS : RecipeQuery.Kind.VIEW;
+        desk.open(new RecipeQuery(kind, items.get(index).id(), 1, 1), this, 95);
     }
 
     @Override
@@ -184,9 +175,9 @@ public final class RecipeSearchScreen extends GuidePanel {
             rect(g, 14, y + 1, 21, 21, 0xff3a4d52);
             g.renderItem(icons[i], left + 17, top + y + 3);
             text(g, fit(entry.name(), nameWidth), 40, y + 2, PAPER);
-            text(g, fit(entry.id(), nameWidth), 40, y + 13, MUTED);
-            if (inside(mx - left, my - top, 12, y, nameWidth + 31, 23)
-                    && (font.width(entry.id()) > nameWidth || font.width(entry.name()) > nameWidth)) {
+            String mod = entry.id().substring(0, entry.id().indexOf(':'));
+            text(g, fit(mod.equals("minecraft") ? "Minecraft" : mod, nameWidth), 40, y + 13, MUTED);
+            if (inside(mx - left, my - top, 12, y, nameWidth + 31, 23)) {
                 setTooltipForNextRenderPass(Component.literal(entry.name() + "\n" + entry.id()));
             }
         }
@@ -195,7 +186,8 @@ public final class RecipeSearchScreen extends GuidePanel {
 
     @Override
     public void onClose() {
-        if (minecraft.level != null && minecraft.player != null) minecraft.setScreen(new ChatScreen(draft));
+        if (minecraft.level != null && minecraft.player != null)
+            minecraft.setScreen(parent == null && draft != null ? new ChatScreen(draft) : parent);
         else super.onClose();
     }
 }

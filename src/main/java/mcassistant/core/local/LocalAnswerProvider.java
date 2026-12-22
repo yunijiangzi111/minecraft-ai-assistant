@@ -15,6 +15,11 @@ public interface LocalAnswerProvider {
         return answer(question);
     }
 
+    /** Graphical clients can defer the actual lookup until the world and player are rechecked. */
+    default LocalAnswer prepareView(String question) {
+        return answerPrivate(question);
+    }
+
     /** 在游戏线程提取与本次问题有关的注册数据。 */
     default String modelContext(String question) {
         return "";

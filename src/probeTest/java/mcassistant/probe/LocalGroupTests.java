@@ -313,11 +313,11 @@ public final class LocalGroupTests {
         checks.equal(2, buttons.size(), "取消后不发布迟到提案");
         invalidResponses[0] = 1;
         submit.run();
-        checks.equal(3, buttons.size(), "格式错误后重新拟定并校验，只生成一个新按钮");
+        checks.equal(2, buttons.size(), "格式错误不再自动补发计费请求");
         invalidResponses[0] = 3;
         submit.run();
-        checks.equal(1, invalidResponses[0], "同一阶段最多重试一次");
-        checks.equal(3, buttons.size(), "连续格式错误不发布新按钮");
+        checks.equal(2, invalidResponses[0], "无效响应只消耗一次请求");
+        checks.equal(2, buttons.size(), "连续格式错误不发布新按钮");
     }
 
     private static void modelContextChecks(Checks checks, Path dir) {

@@ -17,6 +17,9 @@ public final class ProbeTest {
 
         SettingsGroupTests.run(checks);
         mcassistant.core.ProviderTests.run(checks);
+        mcassistant.core.RouteTests.run(checks);
+        TerminalTests.run(checks);
+        TerminalRegressionTests.run(checks);
         RedactorGroupTests.run(checks);
         ChatTextGroupTests.run(checks);
         QueryFlowGroupTests.run(checks);

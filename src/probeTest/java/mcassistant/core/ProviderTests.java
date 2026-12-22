@@ -25,10 +25,10 @@ public final class ProviderTests {
                 var body = JsonParser.parseString(ChatApiClient.requestBody(p.endpoint, id, "问题", "", null)).getAsJsonObject();
                 boolean miniMax = p == ModelProvider.MINIMAX_GLOBAL || p == ModelProvider.MINIMAX_CN;
                 checks.equal(miniMax, body.has("reasoning_split"), "仅 MiniMax 分离思考内容");
-                checks.equal(id.equals("MiniMax-M3.1-Flash"), body.has("reasoning_effort"), "限定思考参数");
+                checks.isTrue(!body.has("reasoning_effort"), "默认不代玩家选择思考强度");
                 checks.equal(p == ModelProvider.CLAUDE, body.has("max_tokens"), "Claude 输出限制");
                 checks.equal(id, body.get("model").getAsString(), "传递预设 ID");
-                checks.equal(id.equals("kimi-k2.6"), body.has("thinking"), "仅 K2.6 添加非思考参数");
+                checks.isTrue(!body.has("thinking") && !body.has("enable_thinking"), "未选择时不推断思考模式");
             }
         }
         checks.equal(ModelProvider.CUSTOM, ModelProvider.of("https://api.moonshot.cn.example.org/v1/chat/completions"), "不按域名前缀匹配");

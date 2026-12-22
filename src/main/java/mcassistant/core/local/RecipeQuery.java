@@ -12,7 +12,7 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
 
     public enum Kind { PLAN, VIEW, STOCK, PROCESS, SUPPLY, CAPACITY, MACHINE_CAPACITY, COMPARE, JEI, JEI_USES, USES, RECIPE }
     public static final int MAX_AMOUNT = 9999;
-    private static final Pattern COMMAND = Pattern.compile("(?iUs)(材料|摆法|用途|图解|缺料|工序|备料|比方案|compareplans|supplies|plan|grid|uses|view|missing|process|jei|jeiuses)(?:\\s+(.*))?");
+    private static final Pattern COMMAND = Pattern.compile("(?iUs)(材料|摆法|查用途|用途|图解|缺料|工序|备料|比方案|compareplans|supplies|plan|grid|uses|view|missing|process|jei|jeiuses)(?:\\s+(.*))?");
     private static final Pattern PAGE = Pattern.compile("(?U)(?:^|\\s+)#(\\S*)$");
     private static final Pattern FILTER = Pattern.compile("(?:^|\\s+)@(\\S*)$");
     private static final String QUANTITY = "[0-9]+(?:[xX×*][0-9]+)?";
@@ -62,6 +62,7 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
     /** Unknown verbs fall through to existing lookups. Malformed commands stay local. */
     public static RecipeQuery parse(String text) {
         String stripped = text.strip();
+        if (stripped.startsWith("查用途")) stripped = "用途 " + stripped.substring(3).strip();
         if (stripped.startsWith("比方案")) stripped = "比方案 " + stripped.substring(3).strip();
         var capacity = CAPACITY.matcher(stripped);
         if (capacity.matches()) {
@@ -72,6 +73,8 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
             return page.find() ? new RecipeQuery(kind, item.substring(0, page.start()).strip(), 1, number(page.group(1)))
                     : new RecipeQuery(kind, item, 1, 1);
         }
+        String use = UseQuestion.target(text);
+        if (!use.isEmpty()) return new RecipeQuery(Kind.USES, use, 1, 1);
         var match = COMMAND.matcher(stripped);
         if (!match.matches()) return natural(text);
         String verb = match.group(1);
@@ -82,7 +85,7 @@ public record RecipeQuery(Kind kind, String target, int amount, int page, String
             page = number(suffix.group(1));
             target = target.substring(0, suffix.start()).strip();
         }
-        Kind kind = verb.equals("用途") || verb.equalsIgnoreCase("uses") ? Kind.USES : Kind.PLAN;
+        Kind kind = verb.equals("用途") || verb.equals("查用途") || verb.equalsIgnoreCase("uses") ? Kind.USES : Kind.PLAN;
         if (verb.equals("图解") || verb.equalsIgnoreCase("view")) kind = Kind.VIEW;
         if (verb.equals("缺料") || verb.equalsIgnoreCase("missing")) kind = Kind.STOCK;
         if (verb.equals("工序") || verb.equalsIgnoreCase("process")) kind = Kind.PROCESS;

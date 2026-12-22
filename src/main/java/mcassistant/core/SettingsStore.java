@@ -15,7 +15,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 
 /**
- * 普通配置文件读写。字段只有 endpoint、model、credentialTarget 三项；
+ * 普通配置文件读写。仅存端点、模型、凭据引用及玩家主动选择的思考参数；
  * 显式构造 JSON 对象，避免反射带出任何额外字段，也避免 API Key 落盘。
  */
 public final class SettingsStore {
@@ -51,7 +51,7 @@ public final class SettingsStore {
             }
             JsonObject object = root.getAsJsonObject();
             AssistantSettings settings = new AssistantSettings(stringField(object, "endpoint"),
-                    stringField(object, "model"), stringField(object, "credentialTarget"));
+                    stringField(object, "model"), stringField(object, "credentialTarget"), stringField(object, "effort"));
             String settingsError = validateSettings(settings);
             if (settingsError != null) {
                 loadError = tr("配置无法使用，请在设置中更正：", "Update the saved settings: ") + settingsError;
@@ -76,6 +76,7 @@ public final class SettingsStore {
         object.addProperty("endpoint", settings.endpoint());
         object.addProperty("model", settings.model());
         object.addProperty("credentialTarget", settings.credentialTarget());
+        if (!settings.effort().isEmpty()) object.addProperty("effort", settings.effort());
         Path parent = file.toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);

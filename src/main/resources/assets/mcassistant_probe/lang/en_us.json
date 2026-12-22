@@ -1,5 +1,7 @@
 {
   "key.mcassistant_probe.settings": "Open Minecraft AI Assistant Settings",
   "key.chatcmd.open_chat": "Open Chat (ChatCmd bundled)",
-  "key.categories.chatcmd": "ChatCmd"
+  "key.categories.chatcmd": "ChatCmd",
+  "key.mcassistant_probe.ask": "Open AI chat with /ai",
+  "key.mcassistant_probe.terminal": "Open field terminal"
 }

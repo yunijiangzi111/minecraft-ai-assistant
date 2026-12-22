@@ -21,7 +21,12 @@ import java.util.Map;
 /** Snapshot for one explicit supplies request. Does not retain stacks or inventory references. */
 public record SupplySheet(String machine, String summary, boolean probabilistic, int ready, int batches,
                           List<Part> parts,
-                          List<String> separate) {
+                          List<String> separate, String scope) {
+    public SupplySheet(String machine, String summary, boolean probabilistic, int ready, int batches,
+                       List<Part> parts, List<String> separate) {
+        this(machine, summary, probabilistic, ready, batches, parts, separate, "");
+    }
+
     public record Part(Ingredient ingredient, int required, int missing) {
         public String label() {
             return LocalKnowledge.describeIngredient(ingredient, false);
@@ -36,9 +41,9 @@ public record SupplySheet(String machine, String summary, boolean probabilistic,
         }
     }
 
-    static SupplySheet read(CreateProcess.Supplies supplies) {
+    static SupplySheet read(CreateProcess.Supplies supplies, InventoryCheck.Snapshot snapshot) {
         return read(supplies.machine(), supplies.summary(), supplies.probabilistic(), supplies.batches(),
-                counts(supplies.materials()), supplies.separate());
+                counts(supplies.materials()), supplies.separate(), snapshot);
     }
 
     static Map<Ingredient, Integer> counts(List<CreateProcess.Demand> demands) {
@@ -56,20 +61,20 @@ public record SupplySheet(String machine, String summary, boolean probabilistic,
     }
 
     static SupplySheet read(String machine, String summary, boolean probabilistic, int batches,
-                            Map<Ingredient, Integer> counts, List<String> separate) {
+                            Map<Ingredient, Integer> counts, List<String> separate, InventoryCheck.Snapshot snapshot) {
         var plan = plan(batches, counts);
         var materials = plan.materials();
         List<Part> parts = new ArrayList<>();
         int ready = 0;
         if (!materials.isEmpty()) {
-            var stock = InventoryCheck.read(plan);
+            var stock = snapshot.read(plan);
             ready = stock.readyCrafts();
             for (int i = 0; i < materials.size(); i++) {
                 var material = materials.get(i);
                 parts.add(new Part(material.ingredient(), material.required(), stock.missing().get(i)));
             }
         }
-        return new SupplySheet(machine, summary, probabilistic, ready, batches, List.copyOf(parts), separate);
+        return new SupplySheet(machine, summary, probabilistic, ready, batches, List.copyOf(parts), separate, snapshot.scope());
     }
 
     public String coverage() {
@@ -77,12 +82,12 @@ public record SupplySheet(String machine, String summary, boolean probabilistic,
         return tr("背包物品够 ", "Items for ") + ready + "/" + batches + tr(" 次  ·  不计返还", " runs  ·  No returns");
     }
 
-    List<String> lines(int confidence) {
+    public List<String> lines(int confidence) {
         var lines = new ArrayList<String>();
         lines.add(machine);
         lines.add(summary + (probabilistic && batches > 0
                 ? tr("（独立估算，目标 ≥", " (independent rolls, target ≥") + confidence + tr("%）", "%)") : ""));
-        if (!parts.isEmpty()) lines.add(coverage());
+        if (!parts.isEmpty()) { lines.add(scope); lines.add(coverage()); }
         for (var part : parts) lines.add(part.status() + "  " + part.label() + "  " + part.allocated());
         lines.addAll(separate);
         if (lines.size() > 10) {

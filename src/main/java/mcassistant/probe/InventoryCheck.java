@@ -11,22 +11,35 @@ import net.minecraft.world.item.crafting.Ingredient;
 import java.util.List;
 import java.util.function.IntFunction;
 
-/** Explicit local lookups only. Do not include armor, off-hand, containers or nested storage. */
+/** Private and explicit. The same material snapshot can be shared by all options of one comparison. */
 public final class InventoryCheck {
     private InventoryCheck() {}
 
-    static CapacityReport capacity(String machine, CreateProcess.Yield output, CraftPlan<Ingredient> oneRun,
-                                   IntFunction<List<String>> separate) {
-        var player = Minecraft.getInstance().player;
-        if (player == null) throw new IllegalStateException("Not in a world");
-        var stock = StockPlan.capacity(oneRun, player.getInventory().items, ItemStack::getCount, Ingredient::test);
-        return CapacityReport.create(machine, output, oneRun, stock,
-                ingredient -> LocalKnowledge.describeIngredient(ingredient, false), separate);
+    public record Snapshot(List<ItemStack> stacks, String scope) {
+        public StockPlan read(CraftPlan<Ingredient> plan) {
+            return StockPlan.calculate(plan, stacks, ItemStack::getCount, Ingredient::test);
+        }
     }
 
-    public static StockPlan read(CraftPlan<Ingredient> plan) {
+    public static Snapshot capture() {
         var player = Minecraft.getInstance().player;
         if (player == null) throw new IllegalStateException("Not in a world");
-        return StockPlan.calculate(plan, player.getInventory().items, ItemStack::getCount, Ingredient::test);
+        var packs = EquippedPacks.read();
+        if (player != Minecraft.getInstance().player) throw new IllegalStateException("Player changed");
+        var stacks = new java.util.ArrayList<ItemStack>();
+        for (var stack : player.getInventory().items) if (!stack.isEmpty()) stacks.add(stack.copy());
+        for (var pack : packs.packs()) if (pack.readable()) stacks.addAll(pack.items());
+        return new Snapshot(List.copyOf(stacks), packs.scope());
+    }
+
+    static CapacityReport capacity(String machine, CreateProcess.Yield output, CraftPlan<Ingredient> oneRun,
+                                   IntFunction<List<String>> separate) {
+        var snapshot = capture();
+        var stock = StockPlan.capacity(oneRun, snapshot.stacks(), ItemStack::getCount, Ingredient::test);
+        var report = CapacityReport.create(machine, output, oneRun, stock,
+                ingredient -> LocalKnowledge.describeIngredient(ingredient, false), separate);
+        var lines = new java.util.ArrayList<>(report.lines());
+        lines.add(1, snapshot.scope());
+        return new CapacityReport(List.copyOf(lines), report.covered(), report.nextTarget());
     }
 }

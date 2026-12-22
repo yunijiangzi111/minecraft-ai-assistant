@@ -7,7 +7,7 @@ import mcassistant.core.search.SearchApiClient;
 public enum ModelProvider {
     DEEPSEEK("DeepSeek", "https://api.deepseek.com/chat/completions", "deepseek-flash", "deepseek-v4-pro"),
     KIMI("Kimi", "https://api.moonshot.cn/v1/chat/completions", "kimi-k2.6", "kimi-k3", "kimi-k3.1-pro"),
-    QWEN("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen-flash", "qwen-plus", "qwen-max"),
+    QWEN("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen3.8-flash", "qwen3.8-max", "qwen4-max"),
     MIMO("小米 MiMo", "https://api.xiaomimimo.com/v1/chat/completions", "mimo-v2.6-flash", "mimo-v2.6-pro"),
     MINIMAX_CN("MiniMax 中国", "https://api.minimax.cn/v1/chat/completions", "MiniMax-M3.1-Flash", "MiniMax-M3"),
     DOUBAO("豆包 · 火山方舟", "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
